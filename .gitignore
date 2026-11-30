@@ -20,3 +20,16 @@ copy-*.img
 # Local CI validation artifacts (served trees, run logs)
 /ci-*.log
 /serve/
+
+# VM artifacts (images, logs, debs) — never commit
+*.img
+*.img.ready
+*.qcow2
+*.log
+*.deb
+control.tar.xz
+data.tar.xz
+debian-binary
+usr/
+verify-final.sh
+__pycache__/
