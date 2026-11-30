@@ -48,6 +48,12 @@ for repo in $REPOS; do
     # include/ or anywhere else, so a partial sync goes stale
     (cd "$SRC/$repo" && tar cf - \
         --exclude='.git' --exclude='*.o' --exclude='*.a' --exclude='*.log' \
+        --exclude='sigmoid-neuron-translator' --exclude='orchestrator-translator' \
+        --exclude='db-translator' --exclude='gnuai-api-translator' \
+        --exclude='httpfs-translator' --exclude='inference-translator' \
+        --exclude='test_model' --exclude='test_regressions' --exclude='test_slice' \
+        --exclude='test_llm' --exclude='fuzz_nn' --exclude='fuzz_cmd' \
+        --exclude='fuzz_llm' \
         --exclude='.deps' --exclude='autom4te.cache' --exclude='__pycache__' \
         --exclude='config.status' --exclude='config.h' --exclude='config.log' \
         --exclude='stamp-h1' \
