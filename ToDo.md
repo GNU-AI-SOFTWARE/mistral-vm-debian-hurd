@@ -52,6 +52,12 @@ Justification par les dépendances des PLAN.md :
       avec orchestrator-translator et inference-translator.
 
 ### orchestrator-translator
+- [x] Phase 4.1 : placement multi-nœuds (`--nodes 4 --fleet 32`, placement
+      round-robin, statut `placement: [8,8,8,8]`, 32/32 OK en e2e VM) ✅ livré
+      (2026-11-30).  Note : `guest-boot-translators.sh` détecte désormais un
+      translator déjà actif via l'échec EBUSY de `settrans` (et non plus via
+      la présence du nœud), et lance `/orchestrate` avec
+      `--no-mount --nodes ${NODES:-4} --fleet ${N_LLM:-32}`.
 - [ ] Phase 0 : gel des contrats (section 3.3), format du descripteur de
       tâche JSON, couche `storage_write`/`storage_read` (backend
       data-base-translator par défaut, mémoire pour tests uniquement),

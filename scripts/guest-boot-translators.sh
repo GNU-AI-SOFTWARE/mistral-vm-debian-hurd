@@ -32,9 +32,10 @@ say() { printf '%s\n' "$*"; }
 
 mount_node() { # mount_node <path> <binary> [args...]
     path=$1; bin=$2; shift 2
-    # a plain leftover file also answers cat: ask settrans whether a
-    # translator is really attached
-    if [ -n "$(settrans "$path" 2>/dev/null)" ]; then
+    # A query `settrans <node>` FAILS with EBUSY when a translator is
+    # active and succeeds (empty) when the node is a plain file — so
+    # "query fails" means "already mounted".
+    if ! settrans "$path" >/dev/null 2>&1; then
         say "  $path already mounted"
         return 0
     fi
@@ -66,7 +67,7 @@ done
 say "== /orchestrate"
 # --no-mount: /llm1..N are mounted above, the orchestrator must reuse
 # them (settrans -a on an active node fails EBUSY -> "invalid": "instances").
-mount_node /orchestrate "$ORCH" "--storage db:/db --instances node:/llm --neuron $NEURON --no-mount"
+mount_node /orchestrate "$ORCH" "--storage db:/db --instances node:/llm --neuron $NEURON --no-mount --nodes ${NODES:-4} --fleet ${N_LLM:-32}"
 
 say "== /api"
 mount_node /api "$API" "--orchestrate /orchestrate --db /db"
