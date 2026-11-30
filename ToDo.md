@@ -13,12 +13,12 @@ dépendances croisées (section « Jalons » de chaque PLAN.md).
 
 | Dépôt | État | Phase courante |
 |---|---|---|
-| `neuron-translator` | v4 brain-inspired + **v5 train trailer** (C2) ; fuzz 5 drivers | C3 (flotte 32 + sharding 10^12) |
+| `neuron-translator` | v4 brain-inspired + **v5 train trailer** (C2) ; fuzz 5 drivers | C3 ✅ livré (flotte 32 + sharding, voir orchestrator) |
 | `data-base-translator` | contrat gelé + A3/B3/A4/B4, tests sécurité | C6 (reconnexion auto, reprise crash) |
 | `orchestrator-translator` | netfs + A3/A4/autolearn + **world-agent v1/v2** (vote flotte, outils sandboxés) | C1/D3 (benchmarks CI) |
 | `inference-translator` | B3/B4 + trainer v5 (`--archive`) | C2 suite (déploiement auto modèle) |
 | `httpfs-translator` | httpfs + **gnuai-api** + hardening HTTP (414/405/404 échappé) | E7 (docs) |
-| `mistral-vm-debian-hurd` | sandbox CI QEMU + **`scripts/sync-to-vm.sh`** | C3 (boot 32 /llm) |
+| `mistral-vm-debian-hurd` | sandbox CI QEMU + **`scripts/sync-to-vm.sh`** | C3 ✅ livré (`guest-boot-translators.sh`) |
 
 Tous les dépôts sont à jour de `main`, `make check` vert sur hôte ET sur
 la VM Hurd, suite sécurité projet `GNU-AI-SOFTWARE/benchmarks/security-tests.sh`

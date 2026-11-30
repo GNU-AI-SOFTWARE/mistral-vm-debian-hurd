@@ -1,0 +1,77 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Claire Ivanenka <claire@gnu-ai.org>
+#
+# guest-boot-translators.sh — boot the whole GNU AI translator fleet on
+# the Hurd VM (phase C3): /db, /llm1..32, /orchestrate, /api, /web.
+# Idempotent: already-mounted nodes are left alone.  Run inside the VM:
+#
+#   sh /root/scripts/guest-boot-translators.sh            # defaults below
+#
+# Environment:
+#   N_LLM        number of /llm nodes     (default 32)
+#   SRC          deployed source root      (default /root/src)
+#   WORK         build root in the guest   (default /root/GNU-AI)
+#
+# Mounts are started with setsid+nohup so they survive the ssh session
+# that launched this script.
+
+set -u
+
+N_LLM=${N_LLM:-32}
+SRC=${SRC:-/root/src}
+WORK=${WORK:-/root/GNU-AI}
+
+NEURON="$SRC/neuron-translator/src/sigmoid-neuron-translator"
+ORCH="$SRC/orchestrator-translator/src/orchestrator-translator"
+DB="$SRC/data-base-translator/src/db-translator"
+API="$SRC/httpfs-translator/src/gnuai-api-translator"
+HTTPFS="$SRC/httpfs-translator/src/httpfs-translator"
+
+say() { printf '%s\n' "$*"; }
+
+mount_node() { # mount_node <path> <binary> [args...]
+    path=$1; bin=$2; shift 2
+    # a plain leftover file also answers cat: ask settrans whether a
+    # translator is really attached
+    if [ -n "$(settrans "$path" 2>/dev/null)" ]; then
+        say "  $path already mounted"
+        return 0
+    fi
+    rm -f "$path" 2>/dev/null
+    touch "$path" 2>/dev/null || { say "  $path: cannot create"; return 1; }
+    setsid nohup sh -c "settrans -a '$path' '$bin' $*" >/dev/null 2>&1 &
+    sleep 0.3
+    if cat "$path" >/dev/null 2>&1; then
+        say "  $path up"
+    else
+        say "  $path FAILED"
+        return 1
+    fi
+}
+
+say "== postgres"
+pg_ctlcluster 19 main start 2>/dev/null || service postgresql start 2>/dev/null || true
+
+say "== /db"
+mount_node /db "$DB" "--conninfo dbname=gnuai"
+
+say "== /llm1..$N_LLM"
+i=1
+while [ "$i" -le "$N_LLM" ]; do
+    mount_node "/llm$i" "$NEURON" || true
+    i=$((i + 1))
+done
+
+say "== /orchestrate"
+# --no-mount: /llm1..N are mounted above, the orchestrator must reuse
+# them (settrans -a on an active node fails EBUSY -> "invalid": "instances").
+mount_node /orchestrate "$ORCH" "--storage db:/db --instances node:/llm --neuron $NEURON --no-mount"
+
+say "== /api"
+mount_node /api "$API" "--orchestrate /orchestrate --db /db"
+
+say "== /web"
+[ -x "$HTTPFS" ] && mount_node /web "$HTTPFS" || say "  (no httpfs binary, skipped)"
+
+say "boot done: $(ls -d /llm* 2>/dev/null | grep -c '^/llm[0-9]*$') /llm nodes"
