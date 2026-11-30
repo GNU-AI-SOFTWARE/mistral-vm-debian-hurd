@@ -9,16 +9,20 @@ dépendances croisées (section « Jalons » de chaque PLAN.md).
 
 # GNU AI — ToDo consolidé (pile complète)
 
-## 1. État des dépôts (octobre 2026)
+## 1. État des dépôts (2026-11-30, post-0.1.2)
 
 | Dépôt | État | Phase courante |
 |---|---|---|
-| `neuron-translator` | Terminé (v1.0, src + tests) | — |
-| `mistral-vm-debian-hurd` | Terminé (sandbox CI QEMU) | — |
-| `httpfs-translator` | En cours : phases 2–3 faites (transport + htmlfs/jsonfs/csvfs) | 1 (CI) + fin 3 (cluster) + 4 |
-| `data-base-translator` | Pas de code (PLAN.md seulement) | **0 à coder en premier** |
-| `orchestrator-translator` | Pas de code (PLAN.md seulement) | **0, juste après data-base** |
-| `inference-translator` | Pas de code (PLAN.md seulement) | 0–1, fil parallèle |
+| `neuron-translator` | v4 brain-inspired + **v5 train trailer** (C2) ; fuzz 5 drivers | C3 (flotte 32 + sharding 10^12) |
+| `data-base-translator` | contrat gelé + A3/B3/A4/B4, tests sécurité | C6 (reconnexion auto, reprise crash) |
+| `orchestrator-translator` | netfs + A3/A4/autolearn + **world-agent v1/v2** (vote flotte, outils sandboxés) | C1/D3 (benchmarks CI) |
+| `inference-translator` | B3/B4 + trainer v5 (`--archive`) | C2 suite (déploiement auto modèle) |
+| `httpfs-translator` | httpfs + **gnuai-api** + hardening HTTP (414/405/404 échappé) | E7 (docs) |
+| `mistral-vm-debian-hurd` | sandbox CI QEMU + **`scripts/sync-to-vm.sh`** | C3 (boot 32 /llm) |
+
+Tous les dépôts sont à jour de `main`, `make check` vert sur hôte ET sur
+la VM Hurd, suite sécurité projet `GNU-AI-SOFTWARE/benchmarks/security-tests.sh`
+(ALL OK, `--asan` propre).
 
 ## 2. Ordre de priorité — translators à coder en premier
 
