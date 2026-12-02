@@ -52,6 +52,10 @@ Justification par les dépendances des PLAN.md :
       avec orchestrator-translator et inference-translator.
 
 ### orchestrator-translator
+- [x] Phase 4.4 : canary de modèles (commande `canary`, rollback auto)
+      ✅ livré (2026-12-02, e2e VM OK).  Note : le boot lance
+      `/orchestrate` avec `--min-instances 4 --idle-timeout 60` pour
+      éviter que l'autoscale idle ne réduise la flotte à 1.
 - [x] Phase 4.3 : autoscaling des `/llmN` (scale/autoscale, mounts
       settrans réels) ✅ livré (2026-11-30, e2e VM OK : 4→32 < 30 s).
 - [x] Phase 4.2 : file FIFO persistée dans `/db` (`priority`, `queue`,

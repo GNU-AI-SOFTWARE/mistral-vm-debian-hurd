@@ -67,7 +67,7 @@ done
 say "== /orchestrate"
 # --no-mount: /llm1..N are mounted above, the orchestrator must reuse
 # them (settrans -a on an active node fails EBUSY -> "invalid": "instances").
-mount_node /orchestrate "$ORCH" "--storage db:/db --instances node:/llm --neuron $NEURON --no-mount --nodes ${NODES:-4} --fleet ${N_LLM:-32}"
+mount_node /orchestrate "$ORCH" "--storage db:/db --instances node:/llm --neuron $NEURON --no-mount --nodes ${NODES:-4} --fleet ${N_LLM:-32} --min-instances ${MIN_LLM:-4} --idle-timeout ${IDLE_TIMEOUT:-60}"
 
 say "== /api"
 mount_node /api "$API" "--orchestrate /orchestrate --db /db"
