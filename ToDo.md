@@ -52,6 +52,12 @@ Justification par les dépendances des PLAN.md :
       avec orchestrator-translator et inference-translator.
 
 ### orchestrator-translator
+- [x] Phase 6.1 : image nœud ✅ livrée (2026-12-02, VM OK) : boot-check
+      auto (`guest-boot-check.sh` → `/root/boot-report.json`, boot 8 s,
+      32/32 /llm, db/orch/api/web up), `build-node-image.sh` +
+      `guest-prep-node.sh` (image fraîche : deps, PostgreSQL+base gnuai,
+      en-têtes mach multiarch).  Fix boot : touch avant la requête
+      settrans (ENOENT confondu avec EBUSY) ; /web a besoin d'une URL.
 - [x] Phase 5.3 : gnuai-api (routes /agent /upgrade /train) ✅ livré
       (2026-12-02).  Note : la VM QEMU 2 Go perd par intermittence ses
       translators (EMIG_SERVER_DIED / OOM) en séquence longue — à

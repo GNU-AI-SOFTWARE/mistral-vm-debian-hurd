@@ -18,6 +18,11 @@
 
 set -u
 
+# Phase 6.1: boot duration is measured from here and reported by
+# guest-boot-check.sh at the end of the boot.
+BOOT_START=${BOOT_START:-$(date +%s)}
+export BOOT_START
+
 N_LLM=${N_LLM:-32}
 SRC=${SRC:-/root/src}
 WORK=${WORK:-/root/GNU-AI}
@@ -34,7 +39,11 @@ mount_node() { # mount_node <path> <binary> [args...]
     path=$1; bin=$2; shift 2
     # A query `settrans <node>` FAILS with EBUSY when a translator is
     # active and succeeds (empty) when the node is a plain file — so
-    # "query fails" means "already mounted".
+    # "query fails" means "already mounted".  The placeholder file is
+    # created FIRST: on a fresh image it does not exist yet and a query
+    # on a missing path also fails (ENOENT), which would be mistaken
+    # for "already mounted" (phase 6.1 fix).
+    touch "$path" 2>/dev/null || { say "  $path: cannot create"; return 1; }
     if ! settrans "$path" >/dev/null 2>&1; then
         say "  $path already mounted"
         return 0
@@ -73,6 +82,16 @@ say "== /api"
 mount_node /api "$API" "--orchestrate /orchestrate --db /db"
 
 say "== /web"
-[ -x "$HTTPFS" ] && mount_node /web "$HTTPFS" || say "  (no httpfs binary, skipped)"
+# httpfs requires a URL argument (it dies silently without one, phase
+# 6.1 fix); WEB_URL is overridable per node image.
+[ -x "$HTTPFS" ] && mount_node /web "$HTTPFS" "${WEB_URL:-https://project.gnu-ai.org/}" \
+    || say "  (no httpfs binary, skipped)"
 
 say "boot done: $(ls -d /llm* 2>/dev/null | grep -c '^/llm[0-9]*$') /llm nodes"
+
+# Phase 6.1: post-boot self-check -> /root/boot-report.json (exit code
+# of the boot script becomes the check result when the script is present).
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ -x "$here/guest-boot-check.sh" ]; then
+    N_LLM="$N_LLM" BOOT_START="$BOOT_START" "$here/guest-boot-check.sh" || exit 1
+fi
