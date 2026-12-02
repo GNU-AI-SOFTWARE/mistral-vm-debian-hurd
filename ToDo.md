@@ -52,6 +52,10 @@ Justification par les dépendances des PLAN.md :
       avec orchestrator-translator et inference-translator.
 
 ### orchestrator-translator
+- [x] Phase 5.3 : gnuai-api (routes /agent /upgrade /train) ✅ livré
+      (2026-12-02).  Note : la VM QEMU 2 Go perd par intermittence ses
+      translators (EMIG_SERVER_DIED / OOM) en séquence longue — à
+      investiguer côté VM (mémoire), pas côté code.
 - [x] Phase 5.2 : feedback idempotent ✅ livré (2026-12-02, VM OK :
       2× `/good` → 1 ligne dans /db).  Fix race `conversation`/`shard`
       (mutex récursif + verrou) — crash intermittent du translator.
