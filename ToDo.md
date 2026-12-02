@@ -52,6 +52,10 @@ Justification par les dépendances des PLAN.md :
       avec orchestrator-translator et inference-translator.
 
 ### orchestrator-translator
+- [x] Phase 4.5 : world-agent v3 (budget de calcul) ✅ livré
+      (2026-12-02, e2e VM OK).  Robustesse : recovery des runs scanne
+      les plus récents d'abord (`"order": "id DESC"` ajouté au select
+      de /db, contrat A3 étendu rétrocompatible).
 - [x] Phase 4.4 : canary de modèles (commande `canary`, rollback auto)
       ✅ livré (2026-12-02, e2e VM OK).  Note : le boot lance
       `/orchestrate` avec `--min-instances 4 --idle-timeout 60` pour
