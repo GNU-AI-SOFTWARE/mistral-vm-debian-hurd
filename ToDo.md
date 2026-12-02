@@ -52,6 +52,8 @@ Justification par les dépendances des PLAN.md :
       avec orchestrator-translator et inference-translator.
 
 ### orchestrator-translator
+- [x] Phase 5.1 : CLI data center (`/conversation`, bloc DC de `/stats`)
+      ✅ livré (2026-12-02, `test_dc_cli.sh` OK sur VM Hurd).
 - [x] Phase 4.5 : world-agent v3 (budget de calcul) ✅ livré
       (2026-12-02, e2e VM OK).  Robustesse : recovery des runs scanne
       les plus récents d'abord (`"order": "id DESC"` ajouté au select
