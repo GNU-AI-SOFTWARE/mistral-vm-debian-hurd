@@ -52,6 +52,9 @@ Justification par les dépendances des PLAN.md :
       avec orchestrator-translator et inference-translator.
 
 ### orchestrator-translator
+- [x] Phase 5.2 : feedback idempotent ✅ livré (2026-12-02, VM OK :
+      2× `/good` → 1 ligne dans /db).  Fix race `conversation`/`shard`
+      (mutex récursif + verrou) — crash intermittent du translator.
 - [x] Phase 5.1 : CLI data center (`/conversation`, bloc DC de `/stats`)
       ✅ livré (2026-12-02, `test_dc_cli.sh` OK sur VM Hurd).
 - [x] Phase 4.5 : world-agent v3 (budget de calcul) ✅ livré
