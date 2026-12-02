@@ -52,6 +52,8 @@ Justification par les dépendances des PLAN.md :
       avec orchestrator-translator et inference-translator.
 
 ### orchestrator-translator
+- [x] Phase 4.3 : autoscaling des `/llmN` (scale/autoscale, mounts
+      settrans réels) ✅ livré (2026-11-30, e2e VM OK : 4→32 < 30 s).
 - [x] Phase 4.2 : file FIFO persistée dans `/db` (`priority`, `queue`,
       `cancel`, recovery au mount) ✅ livré (2026-11-30, e2e VM OK).
 - [x] Phase 4.1 : placement multi-nœuds (`--nodes 4 --fleet 32`, placement
