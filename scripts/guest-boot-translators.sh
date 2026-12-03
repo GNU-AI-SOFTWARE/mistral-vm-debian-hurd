@@ -42,8 +42,10 @@ mount_node() { # mount_node <path> <binary> [args...]
     # "query fails" means "already mounted".  The placeholder file is
     # created FIRST: on a fresh image it does not exist yet and a query
     # on a missing path also fails (ENOENT), which would be mistaken
-    # for "already mounted" (phase 6.1 fix).
-    touch "$path" 2>/dev/null || { say "  $path: cannot create"; return 1; }
+    # for "already mounted" (phase 6.1 fix).  An existing file is left
+    # alone — touch on an ACTIVE translator fails and must not be fatal.
+    [ -e "$path" ] || touch "$path" 2>/dev/null \
+        || { say "  $path: cannot create"; return 1; }
     if ! settrans "$path" >/dev/null 2>&1; then
         say "  $path already mounted"
         return 0

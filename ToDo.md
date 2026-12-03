@@ -52,6 +52,10 @@ Justification par les dépendances des PLAN.md :
       avec orchestrator-translator et inference-translator.
 
 ### orchestrator-translator
+- [x] Phase 6.2 : supervision ✅ livrée (2026-12-02) : `guest-watchdog.sh`
+      (poll 2 s, incident `node-dead:*` dans /db + spool local, remount
+      idempotent, statut JSON) + gauge `gnuai_heartbeat_timestamp` côté
+      orchestrateur.  `test-watchdog.sh` sur VM : détection < 1 s OK.
 - [x] Phase 6.1 : image nœud ✅ livrée (2026-12-02, VM OK) : boot-check
       auto (`guest-boot-check.sh` → `/root/boot-report.json`, boot 8 s,
       32/32 /llm, db/orch/api/web up), `build-node-image.sh` +
