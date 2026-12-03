@@ -47,16 +47,8 @@ mount_node() { # mount_node <path> <binary> [args...]
     [ -e "$path" ] || touch "$path" 2>/dev/null \
         || { say "  $path: cannot create"; return 1; }
     if ! settrans "$path" >/dev/null 2>&1; then
-        # a query also fails (EBUSY) while a dying translator is still
-        # attached: wait for it to let go before concluding "mounted"
-        for i in 1 2; do
-            sleep 1
-            settrans "$path" >/dev/null 2>&1 && break
-        done
-        if ! settrans "$path" >/dev/null 2>&1; then
-            say "  $path already mounted"
-            return 0
-        fi
+        say "  $path already mounted"
+        return 0
     fi
     rm -f "$path" 2>/dev/null
     touch "$path" 2>/dev/null || { say "  $path: cannot create"; return 1; }
