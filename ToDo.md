@@ -52,6 +52,8 @@ Justification par les dépendances des PLAN.md :
       avec orchestrator-translator et inference-translator.
 
 ### orchestrator-translator
+- [x] Phase 7.1 : collecte continue ✅ (2026-12-02) — e2e VM
+      `test_autolearn_e2e.sh` : autolearn:// archivé + dédup SHA-256 OK.
 - [x] Phase 6.3 : provisionnement ✅ livré (2026-12-02, VM OK) :
       `node-config.sh` (config versionnée dans /db, table models),
       `provision-node.sh` (HTTP + sha256 + ingest_jobs), test 16 nœuds
