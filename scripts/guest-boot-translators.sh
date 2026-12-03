@@ -49,7 +49,7 @@ mount_node() { # mount_node <path> <binary> [args...]
     if ! settrans "$path" >/dev/null 2>&1; then
         # a query also fails (EBUSY) while a dying translator is still
         # attached: wait for it to let go before concluding "mounted"
-        for i in 1 2 3 4 5; do
+        for i in 1 2; do
             sleep 1
             settrans "$path" >/dev/null 2>&1 && break
         done
