@@ -52,6 +52,10 @@ Justification par les dépendances des PLAN.md :
       avec orchestrator-translator et inference-translator.
 
 ### orchestrator-translator
+- [x] Phase 6.3 : provisionnement ✅ livré (2026-12-02, VM OK) :
+      `node-config.sh` (config versionnée dans /db, table models),
+      `provision-node.sh` (HTTP + sha256 + ingest_jobs), test 16 nœuds
+      en 5 s avec état identique vérifié (`test-provision.sh`).
 - [x] Phase 6.2 : supervision ✅ livrée (2026-12-02) : `guest-watchdog.sh`
       (poll 2 s, incident `node-dead:*` dans /db + spool local, remount
       idempotent, statut JSON) + gauge `gnuai_heartbeat_timestamp` côté
