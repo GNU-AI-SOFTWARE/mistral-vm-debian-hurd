@@ -9,7 +9,17 @@ dépendances croisées (section « Jalons » de chaque PLAN.md).
 
 # GNU AI — ToDo consolidé (pile complète)
 
-## 1. État des dépôts (2026-11-30, post-0.1.2)
+## 1. État des dépôts (2026-12-03, phases 7 + 8 livrées)
+
+Mise à jour : voir `GNU-AI-SOFTWARE/docs/feuille-de-route-vsora-datacenter.md`
+(source de vérité). Phases 7.1–7.5 (auto-entraînement : curation,
+trainer incrémental, évaluation shadow, promotion canary + rollback
+< 60 s) et 8.1–8.5 (auto-upgrade : releases signées, canary nœud,
+rollout flotte, rollback auto, propositions de fix avec revue humaine)
+sont ✅ livrées, testées hôte (make check 19/19, 0 skip) et VM Hurd.
+Reste codable : phase 9.2–9.5. Bloqué sans le chip : phase 0 + 9.1.
+
+Historique (2026-11-30, post-0.1.2) :
 
 | Dépôt | État | Phase courante |
 |---|---|---|
