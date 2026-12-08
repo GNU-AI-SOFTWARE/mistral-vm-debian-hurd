@@ -65,7 +65,9 @@ check_once() {  # returns number of dead nodes found this pass
     if [ "$dead" -gt 0 ] && [ -x "$HERE/guest-boot-translators.sh" ]; then
         # idempotent remount; the orchestrator recovery (4.2) re-executes
         # the runs that were live when the node died
-        BOOT_START="$now0" N_LLM=0 sh "$HERE/guest-boot-translators.sh" \
+        # N_LLM must be the real fleet size: with 0 the boot script's
+        # /llm1..N loop never runs and dead /llm nodes stay down
+        BOOT_START="$now0" N_LLM="${N_LLM:-32}" sh "$HERE/guest-boot-translators.sh" \
             >/dev/null 2>&1 || true
     fi
     mkdir -p "$(dirname "$STATUS")"

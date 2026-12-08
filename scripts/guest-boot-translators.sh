@@ -53,12 +53,39 @@ mount_node() { # mount_node <path> <binary> [args...]
     rm -f "$path" 2>/dev/null
     touch "$path" 2>/dev/null || { say "  $path: cannot create"; return 1; }
     setsid nohup sh -c "settrans -a '$path' '$bin' $*" >/dev/null 2>&1 &
-    sleep 0.3
-    if cat "$path" >/dev/null 2>&1; then
+    # wait for the attach: a settrans query fails with EBUSY exactly when
+    # a translator is active on the node (cat on an empty placeholder
+    # file would succeed and report a false "up")
+    up=0
+    t=0
+    while [ "$t" -lt 10 ]; do
+        out=$(settrans "$path" 2>&1)
+        case "$out" in
+            *[Bb]usy*) up=1; break ;;
+        esac
+        sleep 0.3
+        t=$((t + 1))
+    done
+    if [ "$up" = 1 ]; then
         say "  $path up"
     else
         say "  $path FAILED"
         return 1
+    fi
+}
+
+# replay the watchdog spool (incidents journaled while /db was dead)
+replay_spool() {
+    spool=/root/watchdog-incidents.spool
+    [ -s "$spool" ] || return 0
+    if [ -w /db ]; then
+        say "== replaying watchdog spool ($(wc -l < "$spool") incidents)"
+        while IFS= read -r line; do
+            case "$line" in
+                *'{'*) printf '%s\n' "${line#* }" >> /db 2>/dev/null || true ;;
+            esac
+        done < "$spool"
+        : > "$spool"
     fi
 }
 
@@ -67,6 +94,7 @@ pg_ctlcluster 19 main start 2>/dev/null || service postgresql start 2>/dev/null 
 
 say "== /db"
 mount_node /db "$DB" "--conninfo dbname=gnuai"
+replay_spool
 
 say "== /llm1..$N_LLM"
 i=1
