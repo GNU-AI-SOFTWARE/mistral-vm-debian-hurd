@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: 2026 Claire Ivanenka <claire@gnu-ai.org>
+# SPDX-FileCopyrightText: 2026 Claire Marie Coralie Énée <claire@gnu-ai.org>
 #
 # guest-boot-check.sh — phase 6.1: post-boot self-check of a GNU AI
 # node.  Verifies that /db, /llm1..N, /orchestrate, /api and /web are

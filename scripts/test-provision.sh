@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: 2026 Claire Ivanenka <claire@gnu-ai.org>
+# SPDX-FileCopyrightText: 2026 Claire Marie Coralie Énée <claire@gnu-ai.org>
 #
 # test-provision.sh — phase 6.3 acceptance on the Hurd VM: 16 nodes
 # provisioned over HTTP in < 10 min, identical state, recorded in /db.

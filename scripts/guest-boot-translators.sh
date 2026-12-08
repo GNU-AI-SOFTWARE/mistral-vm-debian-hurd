@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: 2026 Claire Ivanenka <claire@gnu-ai.org>
+# SPDX-FileCopyrightText: 2026 Claire Marie Coralie Énée <claire@gnu-ai.org>
 #
 # guest-boot-translators.sh — boot the whole GNU AI translator fleet on
 # the Hurd VM (phase C3): /db, /llm1..32, /orchestrate, /api, /web.
@@ -133,9 +133,21 @@ say "== /web"
 
 say "boot done: $(ls -d /llm* 2>/dev/null | grep -c '^/llm[0-9]*$') /llm nodes"
 
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+# Rapport chaos 2026-12-08 : le watchdog documenté n'était jamais
+# déployé sur la VM -> aucun incident node-dead, aucun remount auto.
+# On le démarre ici, une seule fois (pgrep), en arrière-plan.
+if [ -x "$here/guest-watchdog.sh" ]; then
+    if ! pgrep -f guest-watchdog.sh >/dev/null 2>&1; then
+        say "== starting watchdog (N_LLM=$N_LLM)"
+        N_LLM="$N_LLM" setsid nohup sh "$here/guest-watchdog.sh" \
+            >/root/watchdog.log 2>&1 &
+    fi
+fi
+
 # Phase 6.1: post-boot self-check -> /root/boot-report.json (exit code
 # of the boot script becomes the check result when the script is present).
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 if [ -x "$here/guest-boot-check.sh" ]; then
     N_LLM="$N_LLM" BOOT_START="$BOOT_START" "$here/guest-boot-check.sh" || exit 1
 fi

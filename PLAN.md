@@ -1,6 +1,6 @@
 <!--
 SPDX-License-Identifier: GPL-3.0-or-later
-Copyright (C) 2026 Claire Ivanenka <claire@gnu-ai.org>
+Copyright (C) 2026 Claire Marie Coralie Énée <claire@gnu-ai.org>
 
 This file is part of the GNU AI stack and is free software: you can
 redistribute it and/or modify it under the terms of the GNU
@@ -174,5 +174,5 @@ Ce dépôt est une propriété permanente de la pile, pas un chantier :
 tant que la pile vise GNU/Hurd, chaque translator y est construit et
 testé sur le vrai système avant d'être monté en production.
 
-Claire Ivanenka — claire@gnu-ai.org
+Claire Marie Coralie Énée — claire@gnu-ai.org
 GNU AI — https://gnu-ai.org
