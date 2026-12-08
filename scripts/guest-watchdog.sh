@@ -21,6 +21,20 @@
 # WATCHDOG_PERIOD (default 2), STATUS (default /root/watchdog-status.json)
 
 set -u
+#
+# ---------------------------------------------------------------------
+#  NOTE DU DÉVELOPPEUR (style Delannoy)
+# ---------------------------------------------------------------------
+#  Rôle de ce script : surveiller les nœuds (/db, /orchestrate, /llm*),
+#  journaliser les morts dans /db (avec spool local rejoué au prochain
+#  boot si /db est indisponible) et remonter les nœuds morts via
+#  guest-boot-translators.sh.
+#
+#  Piège corrigé (audit) : le remount doit passer la VRAIE taille de
+#  flotte (N_LLM, défaut 32) — avec N_LLM=0, la boucle /llm1..N du
+#  script de boot ne monte rien et les nœuds /llm morts restaient down.
+# ---------------------------------------------------------------------
+set -u
 
 PERIOD=${WATCHDOG_PERIOD:-2}
 STATUS=${STATUS:-/root/watchdog-status.json}

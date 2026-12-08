@@ -17,6 +17,20 @@
 # that launched this script.
 
 set -u
+#
+# ---------------------------------------------------------------------
+#  NOTE DU DÉVELOPPEUR (style Delannoy)
+# ---------------------------------------------------------------------
+#  Rôle de ce script : monter les traducteurs sur la VM Hurd au boot
+#  (/db, /llm1..N, /orchestrate, /api, /web) et rejouer le spool du
+#  watchdog dans /db une fois celui-ci disponible.
+#
+#  Piège corrigé (audit) : le test « le nœud est-il up ? » ne doit PAS
+#  être un `cat` du fichier (un placeholder vide répond succès = faux
+#  positif) mais une REQUÊTE settrans, qui échoue avec EBUSY précisément
+#  quand un traducteur est attaché au nœud.
+# ---------------------------------------------------------------------
+set -u
 
 # Phase 6.1: boot duration is measured from here and reported by
 # guest-boot-check.sh at the end of the boot.
