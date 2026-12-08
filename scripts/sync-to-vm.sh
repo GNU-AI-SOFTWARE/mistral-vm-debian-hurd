@@ -34,7 +34,7 @@ DST=${HURD_VM_GNUAI:-/root/GNU-AI}
 
 SSH_OPTS="-i $KEY -p $PORT -o StrictHostKeyChecking=no -o ConnectTimeout=10"
 
-REPOS="data-base-translator httpfs-translator inference-translator neuron-translator orchestrator-translator"
+REPOS="data-base-translator httpfs-translator inference-translator neuron-translator orchestrator-translator GNU-AI-SOFTWARE"
 
 [ -d "$SRC/orchestrator-translator" ] || {
     echo "no checkout in $SRC (set GNU_AI_DIR)" >&2; exit 1; }
