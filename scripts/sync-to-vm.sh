@@ -51,6 +51,8 @@ for repo in $REPOS; do
         --exclude='sigmoid-neuron-translator' --exclude='orchestrator-translator' \
         --exclude='db-translator' --exclude='gnuai-api-translator' \
         --exclude='httpfs-translator' --exclude='inference-translator' \
+        --exclude='gnuai-api' --exclude='inference' --exclude='httpfs' \
+        --exclude='db-translator-repl' --exclude='orchestrator-translator-repl' \
         --exclude='test_model' --exclude='test_regressions' --exclude='test_slice' \
         --exclude='test_llm' --exclude='fuzz_nn' --exclude='fuzz_cmd' \
         --exclude='fuzz_llm' \
