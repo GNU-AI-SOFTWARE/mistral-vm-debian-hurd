@@ -34,7 +34,7 @@ DST=${HURD_VM_GNUAI:-/root/GNU-AI}
 
 SSH_OPTS="-i $KEY -p $PORT -o StrictHostKeyChecking=no -o ConnectTimeout=10"
 
-REPOS="data-base-translator httpfs-translator inference-translator neuron-translator orchestrator-translator GNU-AI-SOFTWARE"
+REPOS="data-base-translator httpfs-translator inference-translator neuron-translator orchestrator-translator agent-translator GNU-AI-SOFTWARE"
 
 [ -d "$SRC/orchestrator-translator" ] || {
     echo "no checkout in $SRC (set GNU_AI_DIR)" >&2; exit 1; }
@@ -51,6 +51,7 @@ for repo in $REPOS; do
         --exclude='sigmoid-neuron-translator' --exclude='orchestrator-translator' \
         --exclude='db-translator' --exclude='gnuai-api-translator' \
         --exclude='httpfs-translator' --exclude='inference-translator' \
+        --exclude='agent-translator' \
         --exclude='gnuai-api' --exclude='inference' --exclude='httpfs' \
         --exclude='db-translator-repl' --exclude='orchestrator-translator-repl' \
         --exclude='test_model' --exclude='test_regressions' --exclude='test_slice' \
