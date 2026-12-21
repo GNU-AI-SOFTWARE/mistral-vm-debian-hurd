@@ -574,6 +574,7 @@ class SerialVM:
             # format=raw: silence QEMU's probing warning and lift the
             # block-0 write restriction it imposes on raw images
             "-drive", f"file={self.disk},cache=writeback,format=raw",
+            *(["-drive", f"file={os.environ['HURD_VM_DATA']},cache=writeback,format=raw,if=ide,index=2"] if os.environ.get("HURD_VM_DATA") else []),
             "-net", f"user,{hostfwd}{netarg}",
             "-net", "nic,model=e1000",
             "-display", "none",
