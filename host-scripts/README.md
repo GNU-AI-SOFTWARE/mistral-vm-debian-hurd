@@ -57,3 +57,9 @@ Fixes applied:
 - pstore cleaned
 - WiFi AX201 deauth fixes from earlier (iwlwifi opts, NM powersave off)
 - BIND9 local DNS on 127.0.0.1
+
+## Persistent freeze fix (2026-12-22 21:40)
+
+- `transparent_hugepage=madvise` in GRUB cmdline (survives reboot even if tmpfiles fails)
+- systemd service `gnuai-kernel-tuning.service` (enabled): applies THP=madvise, ASPM=performance, USB autosuspend=on at every boot as root
+- This replaces the tmpfiles.d approach which failed with "Operation not permitted"
