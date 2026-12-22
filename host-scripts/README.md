@@ -42,3 +42,18 @@ Fixes:
 - `/etc/tmpfiles.d/gnu-ai-freeze-fix.conf`: USB autosuspend off, PCIe ASPM=performance
 - GRUB cmdline: usbcore.autosuspend=-1 pcie_aspm=off intel_idle.max_cstate=1
 - BIND9 local resolver on 127.0.0.1 (already done)
+
+## Kernel freeze root cause (2026-12-22 21:35) — FOUND IN JOURNAL
+
+705× `kernel: BUG: Bad rss-counter state mm:... type:MM_ANONPAGES val:1` starting 17:30,
+exactly when the 4 reboots happened (boots -4..-1 all ended with these BUGs).
+Kernel 6.12.122+deb13-amd64 + THP=always = known trigger.
+
+Also: `pstore: backend (efi_pstore) writing error (-28)` = EFI pstore full (ENOSPC).
+
+Fixes applied:
+- THP: `always` → `madvise`, defrag → `never` (runtime + /etc/tmpfiles.d/thp.conf persistent)
+- `vm.nr_hugepages=0` in /etc/sysctl.d/99-freeze-fix.conf
+- pstore cleaned
+- WiFi AX201 deauth fixes from earlier (iwlwifi opts, NM powersave off)
+- BIND9 local DNS on 127.0.0.1
