@@ -29,3 +29,16 @@ User runs bind9 → configured as caching forwarder on 127.0.0.1:53:
 - `/etc/resolv.conf`: `nameserver 127.0.0.1` + `options timeout:1 attempts:2` (immutable)
 - systemd override: `Restart=always RestartSec=3` for named.service
 - dns-watchdog now checks BIND9 via `dig @127.0.0.1` and restarts if needed
+
+## dmesg analysis (2026-12-22 16:30) — WiFi AX201 deauth loops = freeze cause
+
+dmesg showed: 3x `wlp0s20f3: deauthenticating ... by local choice` → WiFi drops → DNS dies → Vibe freezes.
+No OOM, no lockups, no NVMe errors, KVM works fine.
+
+Fixes:
+- `/etc/modprobe.d/iwlwifi-freeze-fix.conf`: power_save=0, bt_coex_active=0
+- `/etc/NetworkManager/conf.d/wifi-freeze-fix.conf`: wifi.powersave=2 (disabled)
+- `/etc/sysctl.d/99-wifi-freeze-fix.conf`: use_tempaddr=0, swappiness=10
+- `/etc/tmpfiles.d/gnu-ai-freeze-fix.conf`: USB autosuspend off, PCIe ASPM=performance
+- GRUB cmdline: usbcore.autosuspend=-1 pcie_aspm=off intel_idle.max_cstate=1
+- BIND9 local resolver on 127.0.0.1 (already done)
