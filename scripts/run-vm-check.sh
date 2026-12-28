@@ -8,7 +8,8 @@
 # `make check` in every repo with GNUAI_VM_TEST=1.
 #
 # usage: scripts/run-vm-check.sh [--no-build]
-# env:   HURD_VM_SSH / HURD_VM_PORT / HURD_VM_KEY (like sync-to-vm.sh)
+# env:   HURD_VM_SSH / HURD_VM_PORT / HURD_VM_KEY / HURD_VM_KNOWN_HOSTS
+#        (like sync-to-vm.sh)
 #        N_LLM (default 32)
 
 set -eu
@@ -16,6 +17,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 SSH_TARGET=${HURD_VM_SSH:-root@127.0.0.1}
 PORT=${HURD_VM_PORT:-2222}
 KEY=${HURD_VM_KEY:-$HOME/.ssh/hurd_vm_ed25519}
+KNOWN_HOSTS=${HURD_VM_KNOWN_HOSTS:-$HOME/.ssh/hurd_vm_known_hosts}
 N_LLM=${N_LLM:-32}
 # Validate the environment before any of it is interpolated into the
 # ssh argv or into a remote command string (anti command-injection).
@@ -23,10 +25,15 @@ case $PORT in ''|*[!0-9]*) echo "run-vm-check: bad HURD_VM_PORT '$PORT'" >&2; ex
 case $KEY in ''|*[!A-Za-z0-9._/~-]*) echo "run-vm-check: bad HURD_VM_KEY '$KEY'" >&2; exit 1 ;; esac
 case $SSH_TARGET in ''|*[!A-Za-z0-9._@-]*) echo "run-vm-check: bad HURD_VM_SSH '$SSH_TARGET'" >&2; exit 1 ;; esac
 case $N_LLM in ''|*[!0-9]*) echo "run-vm-check: bad N_LLM '$N_LLM'" >&2; exit 1 ;; esac
+case $KNOWN_HOSTS in ''|*[!A-Za-z0-9._/~-]*) echo "run-vm-check: bad HURD_VM_KNOWN_HOSTS '$KNOWN_HOSTS'" >&2; exit 1 ;; esac
 # ssh/scp options are passed as quoted single argv entries (never an
 # unquoted $SSH string: word splitting on it would be injection).
+# Host keys are pinned in a dedicated per-VM known_hosts file with
+# accept-new (first connect records the key, later changes are refused)
+# — never StrictHostKeyChecking=no.
 run_ssh() {
-    ssh -i "$KEY" -p "$PORT" -o StrictHostKeyChecking=no -o ConnectTimeout=20 \
+    ssh -i "$KEY" -p "$PORT" -o StrictHostKeyChecking=accept-new \
+        -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=20 \
         "$SSH_TARGET" "$@"
 }
 

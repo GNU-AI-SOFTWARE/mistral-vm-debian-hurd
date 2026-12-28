@@ -49,7 +49,7 @@ mkdir -p "$WORK/payload"
 # Pre-fix, the unquoted $SSH string let `$(...)` in the key run on the
 # host.  Post-fix the key is one quoted argv entry: ssh just fails.
 expect_reject "hurd-vm-clip: injected ssh key" 255 env \
-    HURD_VM_SSH_KEY="\$(touch $PWN)" "$ROOT/hurd-vm-clip.sh" show
+    HURD_VM_SSH_KEY="\$(touch $PWN)" "$ROOT/scripts/hurd-vm-clip.sh" show
 expect_no_marker "hurd-vm-clip: no command execution" "$PWN"
 
 # --- 2. sync-to-vm.sh: hostile port / key / dest ---------------------------
@@ -77,19 +77,19 @@ expect_no_marker "run-vm-check: no command execution via N_LLM" "$PWN"
 q='evil"; touch pwned; #.tar.gz'
 printf 'x' > "$WORK/payload/$q"
 expect_reject "inject-src: quote/semicolon file name" 1 \
-    sh "$ROOT/inject-src.sh" "$WORK/payload/$q"
-( cd "$WORK" && timeout 15 sh "$ROOT/inject-src.sh" "payload/$q" >/dev/null 2>&1 )
+    sh "$ROOT/scripts/inject-src.sh" "$WORK/payload/$q"
+( cd "$WORK" && timeout 15 sh "$ROOT/scripts/inject-src.sh" "payload/$q" >/dev/null 2>&1 )
 expect_no_marker "inject-src: no debugfs command execution" "$WORK/pwned"
 printf 'x' > "$WORK/payload/evil name.tar.gz"
 expect_reject "inject-src: space in file name" 1 \
-    sh "$ROOT/inject-src.sh" "$WORK/payload/evil name.tar.gz"
+    sh "$ROOT/scripts/inject-src.sh" "$WORK/payload/evil name.tar.gz"
 # a SAFE name must pass the charset validation: with a fake (existing)
 # image the script must get PAST validation and fail later, inside
 # hurd_vm.root_partition, on the missing MBR signature.
 printf 'x' > "$WORK/fake.img"
 printf 'x' > "$WORK/payload/ok-name_1.0.tar.gz"
 out=$(timeout 15 env HURD_VM_CI_IMAGE="$WORK/fake.img" \
-    sh "$ROOT/inject-src.sh" "$WORK/payload/ok-name_1.0.tar.gz" 2>&1); rc=$?
+    sh "$ROOT/scripts/inject-src.sh" "$WORK/payload/ok-name_1.0.tar.gz" 2>&1); rc=$?
 if [ "$rc" != 124 ] && printf '%s' "$out" | grep -q 'MBR'; then
     ok "inject-src: safe file name passes validation (rc=$rc)"
 else

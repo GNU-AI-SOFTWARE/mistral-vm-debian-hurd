@@ -15,6 +15,8 @@
 #   HURD_VM_SSH     ssh target         (default root@127.0.0.1)
 #   HURD_VM_PORT    ssh port           (default 2222)
 #   HURD_VM_KEY     ssh private key    (default ~/.ssh/hurd_vm_ed25519)
+#   HURD_VM_KNOWN_HOSTS  per-VM pinned known_hosts (default
+#                        ~/.ssh/hurd_vm_known_hosts)
 #   GNU_AI_DIR      host checkout root (default ~/GNU-AI)
 #   HURD_VM_GNUAI   guest destination  (default /root/GNU-AI)
 #
@@ -29,6 +31,7 @@ BUILD=0
 SSH_TARGET=${HURD_VM_SSH:-root@127.0.0.1}
 PORT=${HURD_VM_PORT:-2222}
 KEY=${HURD_VM_KEY:-$HOME/.ssh/hurd_vm_ed25519}
+KNOWN_HOSTS=${HURD_VM_KNOWN_HOSTS:-$HOME/.ssh/hurd_vm_known_hosts}
 SRC=${GNU_AI_DIR:-$HOME/GNU-AI}
 DST=${HURD_VM_GNUAI:-/root/GNU-AI}
 
@@ -39,11 +42,16 @@ case $PORT in ''|*[!0-9]*) echo "sync-to-vm: bad HURD_VM_PORT '$PORT'" >&2; exit
 case $KEY in ''|*[!A-Za-z0-9._/~-]*) echo "sync-to-vm: bad HURD_VM_KEY '$KEY'" >&2; exit 1 ;; esac
 case $SSH_TARGET in ''|*[!A-Za-z0-9._@-]*) echo "sync-to-vm: bad HURD_VM_SSH '$SSH_TARGET'" >&2; exit 1 ;; esac
 case $DST in ''|*[!A-Za-z0-9._/-]*) echo "sync-to-vm: bad HURD_VM_GNUAI '$DST'" >&2; exit 1 ;; esac
+case $KNOWN_HOSTS in ''|*[!A-Za-z0-9._/~-]*) echo "sync-to-vm: bad HURD_VM_KNOWN_HOSTS '$KNOWN_HOSTS'" >&2; exit 1 ;; esac
 
 # ssh options are passed as quoted single argv entries (never an
 # unquoted $SSH_OPTS string: word splitting on it would be injection).
+# Host keys are pinned in a dedicated per-VM known_hosts file with
+# accept-new (first connect records the key, later changes are refused)
+# — never StrictHostKeyChecking=no.
 run_ssh() {
-    ssh -i "$KEY" -p "$PORT" -o StrictHostKeyChecking=no -o ConnectTimeout=10 \
+    ssh -i "$KEY" -p "$PORT" -o StrictHostKeyChecking=accept-new \
+        -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=10 \
         "$SSH_TARGET" "$@"
 }
 

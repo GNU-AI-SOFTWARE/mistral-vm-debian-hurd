@@ -18,18 +18,26 @@
 # (hurd_vm.py --keep).  Env overrides:
 #   HURD_VM_SSH_PORT   host port of the VM ssh forward (default 2222)
 #   HURD_VM_SSH_KEY    private key (default ~/.ssh/hurd_vm_ed25519)
+#   HURD_VM_KNOWN_HOSTS  per-VM pinned known_hosts file
+#                      (default ~/.ssh/hurd_vm_known_hosts)
 
 set -eu
 
 PORT=${HURD_VM_SSH_PORT:-2222}
 KEY=${HURD_VM_SSH_KEY:-$HOME/.ssh/hurd_vm_ed25519}
+KNOWN_HOSTS=${HURD_VM_KNOWN_HOSTS:-$HOME/.ssh/hurd_vm_known_hosts}
 CLIP=/root/.vmclipboard
 # Never build an ssh command line as a string: $KEY/$PORT come from the
 # environment and word-splitting/globbing on them would be command
 # injection.  Always pass them as quoted single arguments instead.
+# Host keys are pinned in a dedicated per-VM known_hosts file with
+# accept-new (first connect records the key, later changes are refused)
+# — never StrictHostKeyChecking=no (MITM) nor UserKnownHostsFile=/dev/null.
 run_ssh() {
     ssh -i "$KEY" -o IdentitiesOnly=yes -o PasswordAuthentication=no \
-        -o StrictHostKeyChecking=no -p "$PORT" root@127.0.0.1 "$@"
+        -o StrictHostKeyChecking=accept-new \
+        -o UserKnownHostsFile="$KNOWN_HOSTS" \
+        -p "$PORT" root@127.0.0.1 "$@"
 }
 
 pick_clip_tool() {

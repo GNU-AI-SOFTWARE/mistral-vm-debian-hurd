@@ -46,6 +46,8 @@ esac
 
 read -r lba sectors e2fsck debugfs <<PYEOF
 $(cd "$here" && python3 -c "
+import sys
+sys.path.insert(0, '$(cd "$here/.." && pwd)')   # hurd_vm.py lives at the repo root
 import hurd_vm as h
 print(*h.root_partition('$ci'), h.find_tool('e2fsck'), h.find_tool('debugfs'))
 ")

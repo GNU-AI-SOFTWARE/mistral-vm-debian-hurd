@@ -29,6 +29,12 @@ headless, scriptable machine - WITHOUT building a custom GRUB:
        (the preinstalled image ships with no root password) and
        feeds it a script.
 
+    SECURITY NOTE: while a VM runs, its serial line is a root shell on
+    a TCP socket bound to 127.0.0.1 - anyone on the host who can reach
+    that port gets an UNAUTHENTICATED root shell in the guest (the
+    CI copy has root's password cleared; use --set-root-pass to set
+    one).  Never expose the port, and prefer --ssh-key for access.
+
 Usage:
     hurd_vm.py <image>                  # boot to a login prompt
     hurd_vm.py <image> <script.sh>      # boot, then run the script
@@ -43,13 +49,20 @@ Usage:
                                    logins on the CI copy; the host then
                                    connects with:
                                    ssh -i <private key> -p 2222 root@127.0.0.1
-             --root-pass PASSWORD   the image's root password
-                                   (only needed for custom images)
-             --set-root-pass PW     set root's password to PW on the
-                                   CI copy (hash in /etc/shadow, sshd
-                                   configured for root password
-                                   logins); the driver then logs in
-                                   with it over the serial line
+             --root-pass            use the image's root password
+                                   (only needed for custom images); the
+                                   password is NEVER taken from argv
+                                   (visible in `ps`): set the env var
+                                   HURD_VM_ROOT_PASS, or point
+                                   HURD_VM_ROOT_PASS_FILE at a 0600
+                                   file containing it
+             --set-root-pass        set root's password on the CI copy
+                                   (hash in /etc/shadow, sshd configured
+                                   for root password logins) from the
+                                   same HURD_VM_ROOT_PASS /
+                                   HURD_VM_ROOT_PASS_FILE source; the
+                                   driver then logs in with it over the
+                                   serial line
 
 The script runs as root inside the guest; its output arrives on the
 serial line (captured in serial.log and echoed here).  The guest
@@ -383,6 +396,11 @@ def prepare_ci_image(src, fresh=False, root_pass=None, ssh_key=None):
         replace_fs_file(debugfs, part, "/etc/shadow", new_shadow,
                         "root:" + field + ":")
         print(f"[vm] root password {action} on the CI copy")
+        if root_pass is None:
+            print("[vm] WARNING: the CI copy has NO root password: while a VM "
+                  "runs, its serial TCP socket on 127.0.0.1 is an "
+                  "unauthenticated root shell.  Localhost only, never expose "
+                  "the port; use --set-root-pass (env-sourced) to set one.")
     else:
         print(f"[vm] root password already {action} on the CI copy")
     os.unlink(shadow_path)
@@ -681,6 +699,32 @@ class SerialVM:
 # ------------------------------------------------------------------
 
 
+def read_root_pass():
+    """The root password comes from the environment, never from argv
+    (argv is world-readable in /proc/<pid>/cmdline).  Sources, in
+    order: HURD_VM_ROOT_PASS, then the file named by
+    HURD_VM_ROOT_PASS_FILE (which must not be group/world-readable).
+    Returns None when neither is set."""
+    val = os.environ.get("HURD_VM_ROOT_PASS", "")
+    if val:
+        return val
+    path = os.environ.get("HURD_VM_ROOT_PASS_FILE", "")
+    if path:
+        try:
+            mode = os.stat(path).st_mode & 0o777
+        except OSError as e:
+            sys.exit(f"[vm] FAIL: cannot stat HURD_VM_ROOT_PASS_FILE={path}: {e}")
+        if mode & 0o077:
+            sys.exit(f"[vm] FAIL: HURD_VM_ROOT_PASS_FILE={path} is "
+                     f"mode {oct(mode)}; secrets must be 0600 (chmod 600)")
+        with open(path) as f:
+            val = f.read().strip()
+        if val:
+            return val
+        sys.exit(f"[vm] FAIL: HURD_VM_ROOT_PASS_FILE={path} is empty")
+    return None
+
+
 def parse_args(argv):
     opts = {"ram": "1G", "fresh": False, "keep": False, "root_pass": None,
             "set_root_pass": None, "ssh_key": None}
@@ -696,11 +740,10 @@ def parse_args(argv):
             i += 1
             opts["ram"] = argv[i]
         elif a == "--root-pass":
-            i += 1
-            opts["root_pass"] = argv[i]
+            # flag only: the password itself comes from the environment
+            opts["root_pass"] = "FROM_ENV"
         elif a == "--set-root-pass":
-            i += 1
-            opts["set_root_pass"] = argv[i]
+            opts["set_root_pass"] = "FROM_ENV"
         elif a == "--ssh-key":
             i += 1
             opts["ssh_key"] = argv[i]
@@ -712,6 +755,16 @@ def parse_args(argv):
 
 def run(src, script, opts):
 
+    # Resolve the password flags against the environment (never argv).
+    for flag in ("root_pass", "set_root_pass"):
+        if opts[flag] == "FROM_ENV":
+            opts[flag] = read_root_pass()
+            if opts[flag] is None:
+                print("[vm] FAIL: --" + flag.replace("_", "-")
+                      + " given but neither HURD_VM_ROOT_PASS nor "
+                      "HURD_VM_ROOT_PASS_FILE (0600) is set; passwords "
+                      "are never accepted on the command line")
+                return 2
     if not os.path.isfile(src):
         print(f"[vm] FAIL: no such image: {src}")
         return 2
@@ -750,7 +803,8 @@ def run(src, script, opts):
             vm.send(opts["root_pass"])
         elif re.search(rb"Password:", vm.log):
             print("[vm] FAIL: the image wants a root password; "
-                  "pass --root-pass PASSWORD")
+                  "pass --root-pass (password read from HURD_VM_ROOT_PASS "
+                  "or HURD_VM_ROOT_PASS_FILE, never from argv)")
             return 1
         if not vm.wait_for(r"root@|# ", 120):
             print("[vm] FAIL: no shell prompt after login")

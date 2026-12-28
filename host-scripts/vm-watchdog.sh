@@ -12,7 +12,9 @@
 #   3. Always enforce ConnectTimeout in ~/.ssh/config.
 
 LOG=/var/log/vm-watchdog.log
-SSH_OPTS="-o ConnectTimeout=5 -o ServerAliveInterval=10 -o ServerAliveCountMax=2 -i /home/claire/.ssh/hurd_vm_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -p 2222 root@127.0.0.1"
+# Host key pinned per VM in a dedicated known_hosts file (accept-new on
+# first connect, refused on change) - never StrictHostKeyChecking=no.
+SSH_OPTS="-o ConnectTimeout=5 -o ServerAliveInterval=10 -o ServerAliveCountMax=2 -i /home/claire/.ssh/hurd_vm_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${HURD_VM_KNOWN_HOSTS:-/home/claire/.ssh/hurd_vm_known_hosts} -p 2222 root@127.0.0.1"
 FAILS=/var/run/vm-watchdog.fails
 
 echo "$(date -Is) watchdog check..." >> "$LOG"

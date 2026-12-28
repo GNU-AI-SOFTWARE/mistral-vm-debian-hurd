@@ -25,11 +25,24 @@ The driver logs in as **root** with no password: that is its CI
 contract.  The older preinstalled images shipped an empty root
 password; the newer ones set one — so the CI copy (never the
 source image) gets root's password hash cleared in `/etc/shadow`
-at prepare time, exactly like the `console=com0` patch.  Custom
-images with a root password you want to keep can still pass
-`--root-pass PW`.  To *set* a root password on the CI copy instead
+at prepare time, exactly like the `console=com0` patch.
+
+> **Security warning — serial console.**  While a VM runs, its serial
+> line is an **unauthenticated root shell** on a TCP socket bound to
+> `127.0.0.1` (the CI copy has no root password).  Any process on the
+> host that can reach that port owns the guest.  The socket always
+> binds to loopback and is never exposed; keep it that way, and prefer
+> `--ssh-key` (or `--set-root-pass`) for any access that outlives the
+> driver.
+
+Passwords are **never accepted on the command line** (argv is
+world-readable in `/proc/<pid>/cmdline`).  `--root-pass` / `--set-root-pass`
+are flags: the password is read from the `HURD_VM_ROOT_PASS` env var, or
+from the file named by `HURD_VM_ROOT_PASS_FILE` (must be mode `0600`).
+Custom images with a root password you want to keep can still pass
+`--root-pass`.  To *set* a root password on the CI copy instead
 (for instance to use `ssh -p 2222 root@127.0.0.1` with a password
-while the VM runs), pass `--set-root-pass PW`: the SHA-512 hash is
+while the VM runs), pass `--set-root-pass`: the SHA-512 hash is
 written to `/etc/shadow` and sshd is configured with
 `PermitRootLogin yes` / `PasswordAuthentication yes`.  The login
 goes through the serial TCP socket, and any script can then run
@@ -76,9 +89,12 @@ $ python3 hurd_vm.py debian-hurd-amd64-20260314.img my-script.sh
 #                   terminal hangup) and the guest sshd is started and
 #                   self-checked (listeners, banners) before the driver
 #                   exits, so `ssh -p 2222 root@127.0.0.1` works
-#   --root-pass PW  the image's root password (custom images)
-#   --set-root-pass PW  set root's password to PW on the CI copy
-#                       (and enable root password logins in sshd)
+#   --root-pass     the image's root password (custom images); the
+#                   password is read from HURD_VM_ROOT_PASS or the
+#                   0600 file HURD_VM_ROOT_PASS_FILE, never from argv
+#   --set-root-pass set root's password on the CI copy from the same
+#                   env/file source (and enable root password logins
+#                   in sshd)
 #   --ssh-key FILE  authorize FILE (*.pub) for root key logins on the
 #                   CI copy (/root/.ssh/authorized_keys, via debugfs);
 #                   connect with: ssh -i <private key> -p 2222 root@127.0.0.1
