@@ -53,7 +53,9 @@ node_alive() {  # 0 iff a translator is active on the node
 
 journal_incident() {  # journal_incident <node> — kind carries the node path
     local node=$1
-    local esc=$(printf '%s' "$node" | sed 's/"/\\"/g')
+    # escape backslash FIRST, then the quote, so an existing \" cannot
+    # become an escaped quote in the emitted JSON
+    local esc=$(printf '%s' "$node" | sed 's/\\/\\\\/g; s/"/\\"/g')
     local line
 
     line="{\"table\": \"incidents\", \"row\": {\"run_id\": null, \"instance_id\": null, \"kind\": \"node-dead:$esc\"}}"

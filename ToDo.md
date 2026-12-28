@@ -28,7 +28,7 @@ Historique (2026-11-30, post-0.1.2) :
 | `orchestrator-translator` | netfs + A3/A4/autolearn + **world-agent v1/v2** (vote flotte, outils sandboxés) | C1/D3 (benchmarks CI) |
 | `inference-translator` | B3/B4 + trainer v5 (`--archive`) | C2 suite (déploiement auto modèle) |
 | `httpfs-translator` | httpfs + **gnuai-api** + hardening HTTP (414/405/404 échappé) | E7 (docs) |
-| `mistral-vm-debian-hurd` | sandbox CI QEMU + **`scripts/sync-to-vm.sh`** | C3 ✅ livré (`guest-boot-translators.sh`) |
+| `mistral-vm-debian-hurd` | sandbox CI QEMU + **`scripts/sync-to-vm.sh`** | C3 ✅ livré (`scripts/guest-boot-translators.sh`) |
 
 Tous les dépôts sont à jour de `main`, `make check` vert sur hôte ET sur
 la VM Hurd, suite sécurité projet `GNU-AI-SOFTWARE/benchmarks/security-tests.sh`
@@ -68,14 +68,14 @@ Justification par les dépendances des PLAN.md :
       `node-config.sh` (config versionnée dans /db, table models),
       `provision-node.sh` (HTTP + sha256 + ingest_jobs), test 16 nœuds
       en 5 s avec état identique vérifié (`test-provision.sh`).
-- [x] Phase 6.2 : supervision ✅ livrée (2026-12-02) : `guest-watchdog.sh`
+- [x] Phase 6.2 : supervision ✅ livrée (2026-12-02) : `scripts/guest-watchdog.sh`
       (poll 2 s, incident `node-dead:*` dans /db + spool local, remount
       idempotent, statut JSON) + gauge `gnuai_heartbeat_timestamp` côté
       orchestrateur.  `test-watchdog.sh` sur VM : détection < 1 s OK.
 - [x] Phase 6.1 : image nœud ✅ livrée (2026-12-02, VM OK) : boot-check
-      auto (`guest-boot-check.sh` → `/root/boot-report.json`, boot 8 s,
+      auto (`scripts/guest-boot-check.sh` → `/root/boot-report.json`, boot 8 s,
       32/32 /llm, db/orch/api/web up), `build-node-image.sh` +
-      `guest-prep-node.sh` (image fraîche : deps, PostgreSQL+base gnuai,
+      `scripts/guest-prep-node.sh` (image fraîche : deps, PostgreSQL+base gnuai,
       en-têtes mach multiarch).  Fix boot : touch avant la requête
       settrans (ENOENT confondu avec EBUSY) ; /web a besoin d'une URL.
 - [x] Phase 5.3 : gnuai-api (routes /agent /upgrade /train) ✅ livré
@@ -101,7 +101,7 @@ Justification par les dépendances des PLAN.md :
       `cancel`, recovery au mount) ✅ livré (2026-11-30, e2e VM OK).
 - [x] Phase 4.1 : placement multi-nœuds (`--nodes 4 --fleet 32`, placement
       round-robin, statut `placement: [8,8,8,8]`, 32/32 OK en e2e VM) ✅ livré
-      (2026-11-30).  Note : `guest-boot-translators.sh` détecte désormais un
+      (2026-11-30).  Note : `scripts/guest-boot-translators.sh` détecte désormais un
       translator déjà actif via l'échec EBUSY de `settrans` (et non plus via
       la présence du nœud), et lance `/orchestrate` avec
       `--no-mount --nodes ${NODES:-4} --fleet ${N_LLM:-32}`.

@@ -17,8 +17,18 @@ SSH_TARGET=${HURD_VM_SSH:-root@127.0.0.1}
 PORT=${HURD_VM_PORT:-2222}
 KEY=${HURD_VM_KEY:-$HOME/.ssh/hurd_vm_ed25519}
 N_LLM=${N_LLM:-32}
-SSH="ssh -i $KEY -p $PORT -o StrictHostKeyChecking=no -o ConnectTimeout=20"
-SCP="scp -i $KEY -P $PORT -o StrictHostKeyChecking=no"
+# Validate the environment before any of it is interpolated into the
+# ssh argv or into a remote command string (anti command-injection).
+case $PORT in ''|*[!0-9]*) echo "run-vm-check: bad HURD_VM_PORT '$PORT'" >&2; exit 1 ;; esac
+case $KEY in ''|*[!A-Za-z0-9._/~-]*) echo "run-vm-check: bad HURD_VM_KEY '$KEY'" >&2; exit 1 ;; esac
+case $SSH_TARGET in ''|*[!A-Za-z0-9._@-]*) echo "run-vm-check: bad HURD_VM_SSH '$SSH_TARGET'" >&2; exit 1 ;; esac
+case $N_LLM in ''|*[!0-9]*) echo "run-vm-check: bad N_LLM '$N_LLM'" >&2; exit 1 ;; esac
+# ssh/scp options are passed as quoted single argv entries (never an
+# unquoted $SSH string: word splitting on it would be injection).
+run_ssh() {
+    ssh -i "$KEY" -p "$PORT" -o StrictHostKeyChecking=no -o ConnectTimeout=20 \
+        "$SSH_TARGET" "$@"
+}
 
 BUILD=1
 [ "${1:-}" = "--no-build" ] && BUILD=0
@@ -29,7 +39,7 @@ else
     sh "$HERE/sync-to-vm.sh"
 fi
 
-$SSH "$SSH_TARGET" "export TMPDIR=/home/claire/tmp LC_ALL=C; \
+run_ssh "export TMPDIR=/home/claire/tmp LC_ALL=C; \
   su postgres -c '/usr/lib/postgresql/19/bin/pg_ctl -D /var/lib/postgresql/data -l /tmp/pg.log -o \"-c listen_addresses=127.0.0.1\" start' >/dev/null 2>&1 || true; \
   sleep 2; \
   mount1() { p=\$1; b=\$2; shift 2; settrans -g \$p 2>/dev/null; [ -e \$p ] || touch \$p; if settrans \$p >/dev/null 2>&1; then rm -f \$p; touch \$p; setsid nohup sh -c \"settrans -a \$p \$b \$*\" >/dev/null 2>&1 & sleep 0.4; fi; }; \
@@ -47,7 +57,7 @@ $SSH "$SSH_TARGET" "export TMPDIR=/home/claire/tmp LC_ALL=C; \
 # meant for the host (the fuzz/transformer tests are far too slow under
 # QEMU); pass --full to run everything on the VM anyway.
 if [ "${1:-}" = "--full" ]; then
-    $SSH "$SSH_TARGET" "export TMPDIR=/home/claire/tmp LC_ALL=C GNUAI_VM_TEST=1; \
+    run_ssh "export TMPDIR=/home/claire/tmp LC_ALL=C GNUAI_VM_TEST=1; \
       cd /root/GNU-AI; \
       for r in neuron-translator orchestrator-translator data-base-translator httpfs-translator inference-translator; do \
         (cd \$r && echo \"== \$r\" && make check 2>&1 | grep -E '^# (PASS|FAIL|SKIP|ERROR):' | tr '\n' ' '; echo); \
@@ -59,18 +69,18 @@ else
     for t in test_queue_e2e.sh test_autoscale_e2e.sh test_canary_e2e.sh \
              test_autolearn_e2e.sh test_multinode_e2e.sh test_shard_llm_e2e.sh \
              test_shard_big_e2e.sh test_agent_e2e.sh; do
-        $SSH "$SSH_TARGET" "export TMPDIR=/home/claire/tmp LC_ALL=C; \
+        run_ssh "export TMPDIR=/home/claire/tmp LC_ALL=C; \
           i=1; while [ \$i -le $N_LLM ]; do \
             if settrans /llm\$i >/dev/null 2>&1; then \
               rm -f /llm\$i; touch /llm\$i; \
               setsid nohup sh -c 'settrans -a /llm\$i /root/src/neuron-translator/src/sigmoid-neuron-translator' >/dev/null 2>&1 & \
             fi; i=\$((i+1)); \
           done; sleep 2" >/dev/null 2>&1
-        $SSH "$SSH_TARGET" "export TMPDIR=/home/claire/tmp LC_ALL=C GNUAI_VM_TEST=1; \
+        run_ssh "export TMPDIR=/home/claire/tmp LC_ALL=C GNUAI_VM_TEST=1; \
           cd /root/GNU-AI/orchestrator-translator && make check TESTS='$t' 2>&1 | grep -E '^(PASS|FAIL|SKIP):' | head -1"
     done
-    $SSH "$SSH_TARGET" "export TMPDIR=/home/claire/tmp LC_ALL=C GNUAI_VM_TEST=1; \
+    run_ssh "export TMPDIR=/home/claire/tmp LC_ALL=C GNUAI_VM_TEST=1; \
       cd /root/GNU-AI/data-base-translator && make check TESTS='test_curate_e2e.sh' 2>&1 | grep -E '^(PASS|FAIL|SKIP):' | head -1"
-    $SSH "$SSH_TARGET" "export TMPDIR=/home/claire/tmp LC_ALL=C GNUAI_VM_TEST=1; \
+    run_ssh "export TMPDIR=/home/claire/tmp LC_ALL=C GNUAI_VM_TEST=1; \
       cd /root/GNU-AI/httpfs-translator && make check TESTS='test_api_e2e.sh' 2>&1 | grep -E '^(PASS|FAIL|SKIP):' | head -1"
 fi

@@ -764,9 +764,18 @@ def run(src, script, opts):
         if net:
             addr, mask, gw, dns = slirp_addrs(net)
             # in bridged mode (HURD_VM_TAP) the gateway/DNS are the real
-            # LAN ones, not the slirp .2/.3: allow host-side override
+            # LAN ones, not the slirp .2/.3: allow host-side override.
+            # The values are sent UNQUOTED into a guest shell command
+            # below, so they must be validated as plain IP addresses --
+            # anything else would be guest command injection.
             gw = os.environ.get("HURD_VM_GW", gw)
             dns = os.environ.get("HURD_VM_DNS", dns)
+            for var, val in (("HURD_VM_GW", gw), ("HURD_VM_DNS", dns)):
+                try:
+                    ipaddress.ip_address(val)
+                except ValueError:
+                    sys.exit(f"[vm] FAIL: {var}={val!r} is not an IP "
+                             "address (it is sent to the guest shell)")
             mode = "tap" if os.environ.get("HURD_VM_TAP") else "slirp"
             vm.send("export HURD_VM_GUEST_ADDR=%s HURD_VM_GUEST_MASK=%s "
                     "HURD_VM_GUEST_GW=%s HURD_VM_GUEST_DNS=%s HURD_VM_MODE=%s"
@@ -799,10 +808,14 @@ def run(src, script, opts):
                     vm.read_some(1)
                 time.sleep(0.05)
 
-            send_paced("cat > /tmp/guest.sh <<'GUESTEOF'")
+            # Random heredoc delimiter: a script containing a line equal
+            # to the fixed delimiter would terminate the heredoc early
+            # and inject the rest of the file as shell commands.
+            eof = "GUESTEOF_" + secrets.token_hex(8)
+            send_paced(f"cat > /tmp/guest.sh <<'{eof}'")
             for line in body.splitlines():
                 send_paced(line)
-            send_paced("GUESTEOF")
+            send_paced(eof)
             vm.send("sh /tmp/guest.sh; echo GUESTRC=$?")
             if not vm.wait_for(r"GUESTRC=(\d+)", TIMEOUT_SCRIPT):
                 print("[vm] FAIL: the guest script did not complete")

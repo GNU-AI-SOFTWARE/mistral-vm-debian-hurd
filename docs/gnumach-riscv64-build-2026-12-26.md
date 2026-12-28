@@ -13,7 +13,7 @@ QEMU `virt`/rv64 TCG, 4 vCPU, 4 Gio, gcc 14.2.0 (`riscv64-linux-gnu`).
   Chargeable par OpenSBI/QEMU via `-kernel gnumach` (entrée `_start` à
   `0x80200000`, console UART NS16550 polled).
 
-## Pièges de bootstrap (résolus dans guest-gnumach-riscv64.sh)
+## Pièges de bootstrap (résolus dans scripts/guest-gnumach-riscv64.sh)
 
 1. autotools absents de l'image de base → apt install build-essential
    autoconf automake bison flex.
@@ -27,7 +27,7 @@ QEMU `virt`/rv64 TCG, 4 vCPU, 4 Gio, gcc 14.2.0 (`riscv64-linux-gnu`).
 ## Lancement
 
     RISCV64_DATA_IMG=/home/claire/tmp/riscv64-data2.img \
-      python3 riscv64_vm.py guest-gnumach-riscv64.sh --ram 4G --smp 4
+      python3 riscv64_vm.py scripts/guest-gnumach-riscv64.sh --ram 4G --smp 4
 
 Le noyau compilé est copié sur le disque de données (`/gnumach-riscv64`),
 récupérable hors VM via debugfs.

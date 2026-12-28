@@ -73,10 +73,10 @@ automatiser du logiciel sur GNU/Hurd.
 - **Options** : `--ram` (mémoire invité, défaut 1G), `--fresh`,
   script invité optionnel (sans script : boot jusqu'au prompt, puis
   arrêt).
-- **Scripts invité d'exemple** : `guest-httpfs.sh` (construire et
+- **Scripts invité d'exemple** : `scripts/guest-httpfs.sh` (construire et
   tester [httpfs-translator](https://github.com/gnu-ai/httpfs-translator)
-  dans la VM), `guest-build-hurd.sh`, `guest-final-fix-and-build.sh`,
-  `guest-restore-mach-headers.sh`.
+  dans la VM), `scripts/guest-build-hurd.sh`, `scripts/guest-final-fix-and-build.sh`,
+  `scripts/guest-restore-mach-headers.sh`.
 
 ## 3. Architecture
 
@@ -140,12 +140,12 @@ par la CI des translators de la pile.
 
 ### Phase 3 — Pile LLM complète dans la VM (en cours)
 
-- `guest-inference.sh` : build + `make check` d'`inference-translator`
+- `scripts/guest-inference.sh` : build + `make check` d'`inference-translator`
   sur Hurd réel, montage de `/inference`, démo POSIX (`GUEST-INF-OK`).
 - `launch_inference.py` (inference-translator/hurd-vm) : monte `/db`,
   `/orchestrate` (+ `/llm1…N`), `/inference`, `/web`, puis ouvre le
   client `inference` — GNU AI se comporte comme un LLM dans la VM.
-- **Livrable** : one-shot `python3 hurd_vm.py <img> guest-inference.sh`
+- **Livrable** : one-shot `python3 hurd_vm.py <img> scripts/guest-inference.sh`
   vert + session interactive `ssh -p 2222 root@127.0.0.1` avec `/reply`
   ancré.
 - **Acceptation** : dans la VM, `/reply <question>` répond par une

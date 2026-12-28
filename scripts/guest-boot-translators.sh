@@ -66,7 +66,9 @@ mount_node() { # mount_node <path> <binary> [args...]
     fi
     rm -f "$path" 2>/dev/null
     touch "$path" 2>/dev/null || { say "  $path: cannot create"; return 1; }
-    setsid nohup sh -c "settrans -a '$path' '$bin' $*" >/dev/null 2>&1 &
+    # no sh -c with interpolated strings: a quote in $path/$bin/$* would
+    # break out of the quoting and inject commands into the guest shell
+    setsid nohup settrans -a "$path" "$bin" "$@" >/dev/null 2>&1 &
     # wait for the attach: a settrans query fails with EBUSY exactly when
     # a translator is active on the node (cat on an empty placeholder
     # file would succeed and report a false "up")

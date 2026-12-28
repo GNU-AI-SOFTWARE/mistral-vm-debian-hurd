@@ -34,6 +34,16 @@ ci=${HURD_VM_CI_IMAGE:-$here/debian-hurd-ci.img}
 [ -f "$ci" ] || { echo "no CI image: $ci (run hurd_vm.py once first)" >&2; exit 1; }
 [ -f "$file" ] || { echo "no such file: $file" >&2; exit 1; }
 
+# The file name and its resolved path are interpolated into debugfs
+# -R command strings below (space-separated, quote-parsed by debugfs):
+# reject anything outside a safe charset so a hostile name cannot
+# inject extra debugfs commands (or break the write).
+src=$(readlink -f "$file")
+base=$(basename "$file")
+case $src$base in
+    *[!A-Za-z0-9._/+@=-]*) echo "inject-src.sh: unsafe file name: $file" >&2; exit 1 ;;
+esac
+
 read -r lba sectors e2fsck debugfs <<PYEOF
 $(cd "$here" && python3 -c "
 import hurd_vm as h
@@ -52,7 +62,7 @@ frc=$?
 set -e
 [ "$frc" -lt 4 ] || { echo "e2fsck failed (rc=$frc) on the extracted partition" >&2; exit 1; }
 # rm first: debugfs "write" refuses to overwrite an existing file
-"$debugfs" -w -R "rm /root/$(basename "$file")" "$part" >/dev/null 2>&1 || true
-"$debugfs" -w -R "write $(readlink -f "$file") /root/$(basename "$file")" "$part"
+"$debugfs" -w -R "rm /root/$base" "$part" >/dev/null 2>&1 || true
+"$debugfs" -w -R "write $src /root/$base" "$part"
 dd if="$part" of="$ci" bs=512 seek="$lba" conv=notrunc status=none
-echo "injected $file into $ci as /root/$(basename "$file")"
+echo "injected $file into $ci as /root/$base"

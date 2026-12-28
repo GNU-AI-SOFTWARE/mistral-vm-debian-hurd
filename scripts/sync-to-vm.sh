@@ -32,14 +32,27 @@ KEY=${HURD_VM_KEY:-$HOME/.ssh/hurd_vm_ed25519}
 SRC=${GNU_AI_DIR:-$HOME/GNU-AI}
 DST=${HURD_VM_GNUAI:-/root/GNU-AI}
 
-SSH_OPTS="-i $KEY -p $PORT -o StrictHostKeyChecking=no -o ConnectTimeout=10"
+# These values are interpolated into remote command strings below and
+# into the ssh argv: reject anything outside a safe charset instead of
+# letting the environment inject shell metacharacters.
+case $PORT in ''|*[!0-9]*) echo "sync-to-vm: bad HURD_VM_PORT '$PORT'" >&2; exit 1 ;; esac
+case $KEY in ''|*[!A-Za-z0-9._/~-]*) echo "sync-to-vm: bad HURD_VM_KEY '$KEY'" >&2; exit 1 ;; esac
+case $SSH_TARGET in ''|*[!A-Za-z0-9._@-]*) echo "sync-to-vm: bad HURD_VM_SSH '$SSH_TARGET'" >&2; exit 1 ;; esac
+case $DST in ''|*[!A-Za-z0-9._/-]*) echo "sync-to-vm: bad HURD_VM_GNUAI '$DST'" >&2; exit 1 ;; esac
+
+# ssh options are passed as quoted single argv entries (never an
+# unquoted $SSH_OPTS string: word splitting on it would be injection).
+run_ssh() {
+    ssh -i "$KEY" -p "$PORT" -o StrictHostKeyChecking=no -o ConnectTimeout=10 \
+        "$SSH_TARGET" "$@"
+}
 
 REPOS="data-base-translator httpfs-translator inference-translator neuron-translator orchestrator-translator agent-translator GNU-AI-SOFTWARE"
 
 [ -d "$SRC/orchestrator-translator" ] || {
     echo "no checkout in $SRC (set GNU_AI_DIR)" >&2; exit 1; }
 
-ssh $SSH_OPTS "$SSH_TARGET" "mkdir -p $DST" >/dev/null
+run_ssh "mkdir -p $DST" >/dev/null
 
 for repo in $REPOS; do
     [ -d "$SRC/$repo" ] || continue
@@ -61,16 +74,16 @@ for repo in $REPOS; do
         --exclude='config.status' --exclude='config.h' --exclude='config.log' \
         --exclude='stamp-h1' \
         . 2>/dev/null) \
-        | ssh $SSH_OPTS "$SSH_TARGET" "mkdir -p $DST/$repo && tar xf - -C $DST/$repo"
+        | run_ssh "mkdir -p $DST/$repo && tar xf - -C $DST/$repo"
 done
 
 # regenerate the guest Makefiles from the fresh Makefile.in
-ssh $SSH_OPTS "$SSH_TARGET" \
+run_ssh \
     "export TMPDIR=/home/claire/tmp; for r in $REPOS; do [ -d $DST/\$r ] && (cd $DST/\$r && ./config.status >/dev/null 2>&1 || true); done" \
     >/dev/null 2>&1 || true
 
 if [ "$BUILD" = 1 ]; then
-    ssh $SSH_OPTS "$SSH_TARGET" \
+    run_ssh \
         "export TMPDIR=/home/claire/tmp; for r in $REPOS; do [ -d $DST/\$r ] && (cd $DST/\$r && make -C src >/dev/null 2>&1 && echo \"built: \$r\" || echo \"BUILD FAIL: \$r\"); done"
 fi
 

@@ -27,6 +27,14 @@ DB=${DB:-/db}
 
 say() { printf '%s\n' "$*"; }
 
+# NODE becomes a directory name under $DEST and a field of a JSON row
+# appended to $DB: reject path traversal (../, absolute, slashes,
+# leading dot) and anything that could break the JSON line.
+case $NODE in
+    ""|.*|*/*|*..*|*[!A-Za-z0-9._-]*)
+        say "provision: bad node id '$NODE'" >&2; exit 1 ;;
+esac
+
 command -v wget >/dev/null 2>&1 || { say "provision: no wget" >&2; exit 1; }
 command -v sha256sum >/dev/null 2>&1 || { say "provision: no sha256sum" >&2; exit 1; }
 
@@ -54,8 +62,8 @@ print(c.get("version", 0))
 
 # 3. record the provisioning in /db (idempotent: ingest_jobs dedups on
 #    the source_url+status pair via the checksum-less append log — the
-#    latest row of a source is its state)
-esc=$(printf '%s' "$BASE/node-config.json" | sed 's/"/\\"/g')
+#    latest row of a source is its state).  $NODE is validated above, so
+#    it is safe to interpolate into the JSON row.
 printf '%s\n' "{\"table\": \"ingest_jobs\", \"row\": {\"source_url\": \"provision://$NODE\", \"status\": \"ok\", \"records_added\": $CONF_VER}}" \
     >> "$DB" 2>/dev/null || true
 

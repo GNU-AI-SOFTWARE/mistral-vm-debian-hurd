@@ -14,6 +14,7 @@ echoed live and captured to riscv64-serial.log.
 """
 
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -122,13 +123,17 @@ def main():
     if script:
         with open(script, "rb") as f:
             payload = f.read()
-        send("cat > /tmp/guest.sh <<'GUESTEOF'")
+        # Random heredoc delimiter: a script containing a line equal to
+        # the fixed delimiter would otherwise terminate the heredoc early
+        # and inject the rest of the file as shell commands.
+        eof = "GUESTEOF_" + secrets.token_hex(8)
+        send(f"cat > /tmp/guest.sh <<'{eof}'")
         time.sleep(0.3)
         # send in chunks to stay well under any tty line limits
         for off in range(0, len(payload), 4000):
             sock.sendall(payload[off:off + 4000])
             time.sleep(0.05)
-        send("GUESTEOF")
+        send(eof)
         time.sleep(0.5)
         send("sh /tmp/guest.sh; echo GUESTRC=$?")
         # NB: the tty echoes the heredoc and the command line, so match

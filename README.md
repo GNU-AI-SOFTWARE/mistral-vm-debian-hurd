@@ -40,10 +40,10 @@ inside the guest.
 | File            | Role |
 |-----------------|------|
 | `hurd_vm.py`    | The driver: prepares the CI copy of the image, boots QEMU, drives the serial console, runs your script in the guest |
-| `guest-httpfs.sh` | Example guest script: build and test [httpfs-translator](https://github.com/gnu-ai/httpfs-translator) inside the VM |
-| `guest-netfix.sh` | Guest network repair/diagnostic (ifup/DHCP first, static fallback, verbose state dump) |
-| `inject-src.sh` | Inject a file into `/root/` of the CI image offline (debugfs), no VM boot needed |
-| `hurd-vm-clip.sh` | Dedicated host<->VM clipboard channel over ssh (`push`/`pull`/`show`) |
+| `scripts/guest-httpfs.sh` | Example guest script: build and test [httpfs-translator](https://github.com/gnu-ai/httpfs-translator) inside the VM |
+| `scripts/guest-netfix.sh` | Guest network repair/diagnostic (ifup/DHCP first, static fallback, verbose state dump) |
+| `scripts/inject-src.sh` | Inject a file into `/root/` of the CI image offline (debugfs), no VM boot needed |
+| `scripts/hurd-vm-clip.sh` | Dedicated host<->VM clipboard channel over ssh (`push`/`pull`/`show`) |
 
 ## Requirements (host)
 
@@ -136,7 +136,7 @@ Guest networking notes (learned the hard way):
 - the image's NIC is driven by **netdde**, started by `ifup` at boot
   with DHCP from slirp; a stale `/run/network/ifstate` (shipped in the
   image, also removed from the CI copy at prepare time) makes the boot
-  skip eth0.  `guest-netfix.sh` clears it and re-runs `ifup`, falls back
+  skip eth0.  `scripts/guest-netfix.sh` clears it and re-runs `ifup`, falls back
   to a static `ifconfig eth0 <addr> up` + default route, then
   `dhclient -1`, and only attaches `pfinet` as a last resort on a FREE
   `/servers/socket/2` — never `settrans -fg` there: it would kill
@@ -154,13 +154,13 @@ Guest networking notes (learned the hard way):
   LAN).  For the VM to have a real LAN IP, use `HURD_VM_TAP` (bridged).
 
 Clipboard between host and VM without pasting into the wrong window:
-`./hurd-vm-clip.sh push|pull|show` (xclip/xsel on the host, ssh to the
+`./scripts/hurd-vm-clip.sh push|pull|show` (xclip/xsel on the host, ssh to the
 VM; in the guest, "paste" with `$(cat /root/.vmclipboard)`).
 
 ### Example: build and test httpfs-translator on real Hurd
 
 ```console
-$ python3 hurd_vm.py debian-hurd-amd64-20260314.img guest-httpfs.sh
+$ python3 hurd_vm.py debian-hurd-amd64-20260314.img scripts/guest-httpfs.sh
 ```
 
 Or inline:
@@ -259,4 +259,16 @@ GPL-3.0-or-later — see `LICENSE`.
 ```
 SPDX-License-Identifier: GPL-3.0-or-later
 SPDX-FileCopyrightText: 2026 Claire Marie Coralie Énée <claire@gnu-ai.org>
+```
+
+## Repository layout
+
+```
+├── src/        translator / module source (C)
+├── tests/      test suite + security tests (run: make check)
+├── docs/       guides and specs
+├── scripts/    helper scripts (install, deploy, ingest, VM)
+├── models/     trained model snapshots (where present)
+├── autogen.sh / configure.ac / Makefile.am   autotools build
+└── README.md SPEC.md PLAN.md CHANGELOG.md    project docs
 ```

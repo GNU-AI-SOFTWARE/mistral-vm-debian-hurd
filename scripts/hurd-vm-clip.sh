@@ -24,7 +24,13 @@ set -eu
 PORT=${HURD_VM_SSH_PORT:-2222}
 KEY=${HURD_VM_SSH_KEY:-$HOME/.ssh/hurd_vm_ed25519}
 CLIP=/root/.vmclipboard
-SSH="ssh -i $KEY -o IdentitiesOnly=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -p $PORT root@127.0.0.1"
+# Never build an ssh command line as a string: $KEY/$PORT come from the
+# environment and word-splitting/globbing on them would be command
+# injection.  Always pass them as quoted single arguments instead.
+run_ssh() {
+    ssh -i "$KEY" -o IdentitiesOnly=yes -o PasswordAuthentication=no \
+        -o StrictHostKeyChecking=no -p "$PORT" root@127.0.0.1 "$@"
+}
 
 pick_clip_tool() {
     if command -v xclip >/dev/null 2>&1; then
@@ -54,8 +60,8 @@ clip_in() {     # stdin -> host clipboard
 }
 
 case ${1:-} in
-    push) clip_out | $SSH "cat > $CLIP" ;;
-    pull) $SSH "cat $CLIP" | clip_in ;;
-    show) $SSH "cat $CLIP" ;;
+    push) clip_out | run_ssh "cat > $CLIP" ;;
+    pull) run_ssh "cat $CLIP" | clip_in ;;
+    show) run_ssh "cat $CLIP" ;;
     *) echo "usage: $0 push|pull|show" >&2; exit 2 ;;
 esac

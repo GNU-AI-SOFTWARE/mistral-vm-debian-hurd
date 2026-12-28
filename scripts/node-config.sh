@@ -45,6 +45,9 @@ sys.exit(1)
 put)
     [ $# -ge 2 ] || { say "usage: node-config.sh put '<json>'" >&2; exit 2; }
     payload=$2
+    # /db is a line protocol: a newline/control char in the payload would
+    # inject extra lines into the log.  Strip them before JSON-escaping.
+    payload=$(printf '%s' "$payload" | tr -d '\000-\037\177')
     esc=$(printf '%s' "$payload" | sed 's/\\/\\\\/g; s/"/\\"/g')
     cur=$(db_ask "{\"select\": \"models\", \"limit\": 4096, \"order\": \"id DESC\"}") || cur=""
     ver=$(printf '%s' "$cur" | python3 -c '
