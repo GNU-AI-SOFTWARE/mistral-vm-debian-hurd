@@ -36,11 +36,35 @@ cp -n /usr/include/x86_64-gnu/mach/*.h /usr/include/mach/ 2>/dev/null || true
 
 say "== postgresql roles + database"
 pg_ctlcluster 19 main start 2>/dev/null || service postgresql start 2>/dev/null || true
-sed -i "s/^local.*peer/local   all             all                                     trust/" \
-    /etc/postgresql/19/main/pg_hba.conf 2>/dev/null || true
+# pg_hba: scram-sha-256 on every TCP (host) line — in particular on
+# 127.0.0.1, where the role passwords below are used; trust ONLY on
+# the local socket (Hurd peer auth is broken for su, phase 6.1).
+HBA=/etc/postgresql/19/main/pg_hba.conf
+if [ -f "$HBA" ]; then
+    sed -i -e '/^host[[:space:]]/ s/\(scram-sha-256\|md5\|trust\|ident\|peer\)[[:space:]]*$/scram-sha-256/' \
+           -e '/^local[[:space:]]/ s/\(scram-sha-256\|md5\|trust\|ident\|peer\)[[:space:]]*$/trust/' \
+           "$HBA" 2>/dev/null || true
+fi
 pg_ctlcluster 19 main reload 2>/dev/null || true
-psql -U postgres -c "CREATE ROLE root LOGIN SUPERUSER;" 2>/dev/null || true
-psql -U postgres -c "CREATE ROLE gnuai LOGIN SUPERUSER;" 2>/dev/null || true
+# Role passwords: from the env when provided, else a strong random one
+# stored in a 0600 file (never hardcoded, never on a command line).
+PASS_FILE=${GNUAI_DB_PASS_FILE:-/root/.gnuai-db-pass}
+if [ -n "${GNUAI_DB_PASS:-}" ]; then
+    DB_PASS=$GNUAI_DB_PASS
+elif [ -f "$PASS_FILE" ]; then
+    DB_PASS=$(cat "$PASS_FILE")
+else
+    umask 077
+    DB_PASS=$(openssl rand -hex 24 2>/dev/null || head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+    printf '%s\n' "$DB_PASS" > "$PASS_FILE"
+    chmod 600 "$PASS_FILE"
+fi
+# single quotes in the password would break the SQL literal: double them
+DB_PASS_SQL=$(printf '%s' "$DB_PASS" | sed "s/'/''/g")
+psql -U postgres -c "CREATE ROLE root LOGIN SUPERUSER PASSWORD '$DB_PASS_SQL';" 2>/dev/null \
+    || psql -U postgres -c "ALTER ROLE root WITH PASSWORD '$DB_PASS_SQL';" 2>/dev/null || true
+psql -U postgres -c "CREATE ROLE gnuai LOGIN SUPERUSER PASSWORD '$DB_PASS_SQL';" 2>/dev/null \
+    || psql -U postgres -c "ALTER ROLE gnuai WITH PASSWORD '$DB_PASS_SQL';" 2>/dev/null || true
 psql -U postgres -c "CREATE DATABASE gnuai OWNER gnuai;" 2>/dev/null || true
 
 say "== done: node image ready (boot the fleet with /root/scripts/guest-boot-translators.sh)"

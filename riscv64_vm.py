@@ -4,15 +4,20 @@
 
 """Headless Debian riscv64 driver (QEMU rv64, TCG): boot the preinstalled
 GNOME image with the serial line on a local TCP socket, log in as
-claire/hurd, and run a guest script over the serial console.
+claire, and run a guest script over the serial console.
 
-    riscv64_vm.py <script.sh> [--ram 4G] [--smp 4]
+    riscv64_vm.py <script.sh> [--ram 4G] [--smp 4] [--port N]
 
 The data disk (work copy) must already carry /gnuai-trees.tar.gz
 (injected from the host with debugfs).  The guest script's output is
-echoed live and captured to riscv64-serial.log.
+echoed live and captured to riscv64-serial.log (mode 0600).
+
+The login password is NEVER hardcoded and NEVER taken from argv
+(visible in `ps`): set the env var RISCV64_PASSWORD, or point
+RISCV64_PASSWORD_FILE at a 0600 file containing it.
 """
 
+import argparse
 import os
 import secrets
 import socket
@@ -30,26 +35,58 @@ SEED = os.path.join(QH, "seed.img")
 DATA = os.environ.get("RISCV64_DATA_IMG",
                       "/home/claire/tmp/riscv64-data.img")
 LOG = os.path.join(HERE, "riscv64-serial.log")
-PORT = int(os.environ.get("RISCV64_SERIAL_PORT", "4444"))
+
+
+def read_password():
+    """Login password from the environment, never from argv.
+    RISCV64_PASSWORD first, then the 0600 file named by
+    RISCV64_PASSWORD_FILE.  Returns None when neither is set."""
+    val = os.environ.get("RISCV64_PASSWORD", "")
+    if val:
+        return val
+    path = os.environ.get("RISCV64_PASSWORD_FILE", "")
+    if path:
+        mode = os.stat(path).st_mode & 0o777
+        if mode & 0o077:
+            sys.exit(f"[vm] FAIL: RISCV64_PASSWORD_FILE={path} is mode "
+                     f"{oct(mode)}; secrets must be 0600 (chmod 600)")
+        with open(path) as f:
+            val = f.read().strip()
+        if val:
+            return val
+        sys.exit(f"[vm] FAIL: RISCV64_PASSWORD_FILE={path} is empty")
+    return None
+
+
+def free_port():
+    """An ephemeral port picked by the OS (no fixed 4444 to collide with
+    a lingering VM)."""
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    return port
 
 
 def main():
-    script = None
-    ram, smp = "4G", "4"
-    args = sys.argv[1:]
-    i = 0
-    while i < len(args):
-        if args[i] == "--ram":
-            ram = args[i + 1]; i += 2
-        elif args[i] == "--smp":
-            smp = args[i + 1]; i += 2
-        else:
-            script = args[i]; i += 1
+    ap = argparse.ArgumentParser(
+        description="Headless Debian riscv64 QEMU driver (serial console)")
+    ap.add_argument("script", nargs="?", default=None,
+                    help="guest script to run after login")
+    ap.add_argument("--ram", default="4G", help="guest memory (default 4G)")
+    ap.add_argument("--smp", default="4", help="guest vCPUs (default 4)")
+    ap.add_argument("--port", type=int, default=0,
+                    help="host serial TCP port (default 0 = ephemeral)")
+    args = ap.parse_args()   # a missing value is a clean usage error
+
+    password = read_password()
+    port = args.port if args.port > 0 else free_port()
 
     logf = open(LOG, "wb")
+    os.chmod(LOG, 0o600)     # serial console transcript: user-only
     qemu = subprocess.Popen([
         "qemu-system-riscv64",
-        "-machine", "virt", "-cpu", "rv64", "-smp", smp, "-m", ram,
+        "-machine", "virt", "-cpu", "rv64", "-smp", args.smp, "-m", args.ram,
         "-bios", "default",
         "-kernel", KERNEL, "-initrd", INITRD,
         "-append", "root=/dev/vda1 rw console=ttyS0",
@@ -57,16 +94,16 @@ def main():
         "-drive", f"file={DATA},if=virtio,format=raw",
         "-drive", f"file={SEED},if=virtio,format=raw,readonly=on",
         "-display", "none",
-        "-serial", f"tcp:127.0.0.1:{PORT},server,nowait",
+        "-serial", f"tcp:127.0.0.1:{port},server,nowait",
         "-netdev", "user,id=n0,hostfwd=tcp:127.0.0.1:2223-:22",
         "-device", "virtio-net-pci,netdev=n0",
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"[vm] qemu pid={qemu.pid} serial tcp 127.0.0.1:{PORT}")
+    print(f"[vm] qemu pid={qemu.pid} serial tcp 127.0.0.1:{port}")
 
     sock = None
     for _ in range(60):
         try:
-            sock = socket.create_connection(("127.0.0.1", PORT), timeout=5)
+            sock = socket.create_connection(("127.0.0.1", port), timeout=5)
             break
         except OSError:
             time.sleep(1)
@@ -100,6 +137,26 @@ def main():
     def send(line):
         sock.sendall(line.encode() + b"\n")
 
+    def send_paced(line, timeout=15):
+        """Send one line and wait until the guest tty has echoed it back
+        before returning: the serial line has no flow control, and lines
+        sent back-to-back overflow the guest tty buffer (the heredoc
+        below would silently lose bytes)."""
+        nonlocal buf
+        before = len(buf)
+        send(line)
+        needle = line.strip().encode("utf-8", "replace")[-40:]
+        deadline = time.time() + timeout
+        while needle and time.time() < deadline and needle not in buf[before:]:
+            try:
+                chunk = sock.recv(65536)
+                if chunk:
+                    buf += chunk
+                    logf.write(chunk); logf.flush()
+            except socket.timeout:
+                pass
+        time.sleep(0.05)
+
     print("[vm] waiting for login prompt (up to 600s, riscv64 TCG is slow)...")
     if read_until("login:", 600) is None:
         print("[vm] FAIL: no login prompt")
@@ -109,8 +166,14 @@ def main():
     time.sleep(0.5)
     send("claire")
     if read_until("Password:", 60) is not None:
+        if password is None:
+            print("[vm] FAIL: the image asks for a password but neither "
+                  "RISCV64_PASSWORD nor RISCV64_PASSWORD_FILE (0600) is set; "
+                  "passwords are never hardcoded or taken from argv")
+            qemu.kill()
+            return 1
         time.sleep(0.5)
-        send("hurd")
+        send(password)
     # wait for the shell prompt
     if read_until("$", 120) is None and read_until("#", 120) is None:
         print("[vm] FAIL: no shell prompt after login")
@@ -120,21 +183,19 @@ def main():
     time.sleep(1)
     buf = b""
 
-    if script:
-        with open(script, "rb") as f:
+    if args.script:
+        with open(args.script, "rb") as f:
             payload = f.read()
         # Random heredoc delimiter: a script containing a line equal to
         # the fixed delimiter would otherwise terminate the heredoc early
         # and inject the rest of the file as shell commands.
         eof = "GUESTEOF_" + secrets.token_hex(8)
-        send(f"cat > /tmp/guest.sh <<'{eof}'")
-        time.sleep(0.3)
-        # send in chunks to stay well under any tty line limits
-        for off in range(0, len(payload), 4000):
-            sock.sendall(payload[off:off + 4000])
-            time.sleep(0.05)
-        send(eof)
-        time.sleep(0.5)
+        send_paced(f"cat > /tmp/guest.sh <<'{eof}'")
+        # send line by line, each paced by its own echo: the serial line
+        # has no flow control and a 4000-byte burst overflows the tty
+        for line in payload.decode("utf-8", "replace").splitlines():
+            send_paced(line)
+        send_paced(eof)
         send("sh /tmp/guest.sh; echo GUESTRC=$?")
         # NB: the tty echoes the heredoc and the command line, so match
         # only line-anchored OUTPUT sentinels ("\r\nGUESTRC=" / "\r\n=== BENCH")

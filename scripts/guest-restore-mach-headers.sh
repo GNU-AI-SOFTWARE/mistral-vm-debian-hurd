@@ -50,7 +50,8 @@ if [ ! -e /usr/include/mach/mach_types.h ]; then
     echo "=== mach_types.h still missing: fetching the GNU Mach sources"
     cd /tmp/debcheck
     rm -rf gnumach
-    git clone -q --depth 1 https://git.savannah.gnu.org/git/hurd/gnumach.git
+    # explicit ref: savannah serves no fetch-by-SHA, so pin the branch name
+    git clone -q --depth 1 --branch master https://git.savannah.gnu.org/git/hurd/gnumach.git
     cd gnumach
     find include/mach -name '*.h' -type f | while read -r f; do
         rel="/usr/include/${f#include/}"

@@ -10,9 +10,10 @@
 #
 #   provision-node.sh <node-id> <base-url> [payload-dir]
 #
-# The provisioning server serves over HTTP (e.g. via the /web httpfs
-# translator or any static server):
-#   <base-url>/vsora-node.tar.gz        payload, with .sha256 next to it
+# The provisioning server MUST serve over HTTPS (loopback HTTP is
+# tolerated for the local acceptance test only, and even then the
+# payload must match the pinned sha256 in PROVISION_NODE_SHA256):
+#   <base-url>/vsora-node.tar.gz        payload, sha256 pinned via env
 #   <base-url>/node-config.json         current config (same as /db)
 #
 # The payload is unpacked into <payload-dir>/<node-id>/.  Exit 0 iff the
@@ -38,27 +39,51 @@ esac
 command -v wget >/dev/null 2>&1 || { say "provision: no wget" >&2; exit 1; }
 command -v sha256sum >/dev/null 2>&1 || { say "provision: no sha256sum" >&2; exit 1; }
 
+# The base URL must be HTTPS: a plain-HTTP provisioning feed lets a
+# man-in-the-middle substitute the node payload.  Loopback HTTP is the
+# only exception (local acceptance test test-provision.sh) and even then
+# the payload must match the PINNED sha256 below.
+case $BASE in
+    https://*) ;;
+    http://127.0.0.1:*|http://localhost:*|http://[::1]:*) ;;
+    *) say "provision: refusing non-HTTPS base URL '$BASE' (https:// required)" >&2; exit 1 ;;
+esac
+# Pinned payload digest (set by the operator / CI, never fetched from
+# the same server as the payload): mandatory, so a compromised or
+# MITM'd server cannot ship an arbitrary tarball.
+PINNED=${PROVISION_NODE_SHA256:-}
+case $PINNED in
+    ''|*[!0-9a-fA-F]*)
+        say "provision: PROVISION_NODE_SHA256 (pinned 64-hex sha256 of vsora-node.tar.gz) is required" >&2; exit 1 ;;
+esac
+[ ${#PINNED} -eq 64 ] || {
+    say "provision: PROVISION_NODE_SHA256 must be exactly 64 hex chars (got ${#PINNED})" >&2; exit 1; }
+PINNED=$(printf '%s' "$PINNED" | tr 'A-F' 'a-f')
+
 mkdir -p "$DEST/$NODE"
 cd "$DEST/$NODE" || exit 1
 
-# 1. payload + checksum over HTTP
+# 1. payload over HTTPS, verified against the PINNED sha256
 wget -q -O vsora-node.tar.gz "$BASE/vsora-node.tar.gz" \
     || { say "provision[$NODE]: payload fetch failed" >&2; exit 1; }
-wget -q -O vsora-node.tar.gz.sha256 "$BASE/vsora-node.tar.gz.sha256" \
-    || { say "provision[$NODE]: checksum fetch failed" >&2; exit 1; }
 sum=$(sha256sum vsora-node.tar.gz | cut -d' ' -f1)
-want=$(cat vsora-node.tar.gz.sha256 | cut -d' ' -f1)
-[ "$sum" = "$want" ] || { say "provision[$NODE]: checksum mismatch ($sum != $want)" >&2; exit 1; }
+[ "$sum" = "$PINNED" ] || { say "provision[$NODE]: payload sha256 mismatch ($sum != pinned $PINNED)" >&2; exit 1; }
 tar xzf vsora-node.tar.gz || { say "provision[$NODE]: payload unpack failed" >&2; exit 1; }
 
-# 2. versioned config over HTTP (same content as /db node-config)
+# 2. versioned config over HTTPS (same content as /db node-config)
 wget -q -O node-config.json "$BASE/node-config.json" || true
 CONF_VER=0
 [ -s node-config.json ] && python3 -c '
 import json
 c = json.load(open("node-config.json"))
-print(c.get("version", 0))
+# coerce to int: CONF_VER is interpolated into the JSON row below, a
+# non-numeric version would inject fields into the row
+try:
+    print(int(c.get("version", 0)))
+except (TypeError, ValueError):
+    print(0)
 ' > conf.ver 2>/dev/null && CONF_VER=$(cat conf.ver)
+case $CONF_VER in ''|*[!0-9]*) CONF_VER=0 ;; esac
 
 # 3. record the provisioning in /db (idempotent: ingest_jobs dedups on
 #    the source_url+status pair via the checksum-less append log — the

@@ -41,6 +41,10 @@ SRV=$(pgrep -f "http.server $PORT" | head -1)
 DB=/db sh "$HERE/node-config.sh" put '{"n_llm": 32, "nodes": 4}' >/dev/null 2>&1 || true
 
 # --- provision 16 nodes, timed --------------------------------------------
+# loopback HTTP is tolerated by provision-node.sh for this local test,
+# but the payload must still match this pinned sha256:
+PINNED=$(sha256sum "$D/www/vsora-node.tar.gz" | cut -d' ' -f1)
+export PROVISION_NODE_SHA256="$PINNED"
 T0=$(date +%s)
 for i in $(seq 1 16); do
     sh "$HERE/provision-node.sh" "node-$i" "http://127.0.0.1:$PORT" "$D/nodes" >> "$D/provision.log" 2>&1 \

@@ -59,11 +59,26 @@ else
     exit 1
 fi
 
+# Pinned refs (commit SHAs): a mutable default branch must never be
+# built silently — a pushed commit would change what the guest builds.
+PINS="inference-translator:28319aa6215e957c45e707884bc549122a4c34f7
+      orchestrator-translator:5c205b5a16f7cd38f868d06ad2485e7aa21fa12c
+      data-base-translator:7b00cb820a0b8a08175cd13dfd3128c00e747b38
+      neuron-translator:e70135fc9530eeae89e3f966ac1fbf2469cd8d39
+      httpfs-translator:1d182bffddc8632c80cd35e7b6ae65ef4d6af2b6"
+
 fetch_repo()
 {
     repo="$1"
+    pin=$(printf '%s\n' $PINS | sed -n "s/^$repo://p")
+    [ -n "$pin" ] || { echo "fetch_repo: no pinned ref for $repo" >&2; return 1; }
     rm -rf "$repo"
-    git clone -q "https://github.com/gnu-ai/$repo"
+    git init -q "$repo"
+    ( cd "$repo" \
+      && git remote add origin "https://github.com/gnu-ai/$repo" \
+      && git fetch -q --depth 1 origin "$pin" \
+      && git checkout -q FETCH_HEAD ) \
+        || { echo "fetch_repo: pinned fetch of $repo@$pin failed" >&2; return 1; }
 }
 
 build_one()

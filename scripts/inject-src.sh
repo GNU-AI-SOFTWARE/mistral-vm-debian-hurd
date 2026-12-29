@@ -34,6 +34,21 @@ ci=${HURD_VM_CI_IMAGE:-$here/debian-hurd-ci.img}
 [ -f "$ci" ] || { echo "no CI image: $ci (run hurd_vm.py once first)" >&2; exit 1; }
 [ -f "$file" ] || { echo "no such file: $file" >&2; exit 1; }
 
+# The image is modified IN PLACE below: take an exclusive lock so two
+# inject/build runs cannot interleave their dd/e2fsck/debugfs steps,
+# and refuse to touch an image a VM is currently running on.
+lock="$ci.inject.lock"
+exec 9>"$lock" || { echo "inject-src.sh: cannot open lock $lock" >&2; exit 1; }
+flock -n 9 || { echo "inject-src.sh: another inject/build holds $lock" >&2; exit 1; }
+running=$(python3 -c "
+import sys
+sys.path.insert(0, '$(cd "$here/.." && pwd)')
+import hurd_vm as h
+pids = h.find_running_vms('$ci')
+print(' '.join(str(p) for p in pids))
+" 2>/dev/null)
+[ -z "$running" ] || { echo "inject-src.sh: a VM is running on $ci (pid $running); stop it first" >&2; exit 1; }
+
 # The file name and its resolved path are interpolated into debugfs
 # -R command strings below (space-separated, quote-parsed by debugfs):
 # reject anything outside a safe charset so a hostile name cannot
@@ -52,6 +67,16 @@ import hurd_vm as h
 print(*h.root_partition('$ci'), h.find_tool('e2fsck'), h.find_tool('debugfs'))
 ")
 PYEOF
+
+# lba/sectors are dd skip=/count= arguments below: they must be plain
+# positive integers, and the partition must lie inside the image —
+# otherwise dd would read/write out of bounds (or truncate the image).
+case $lba in ''|*[!0-9]*) echo "inject-src.sh: bad lba '$lba'" >&2; exit 1 ;; esac
+case $sectors in ''|*[!0-9]*) echo "inject-src.sh: bad sectors '$sectors'" >&2; exit 1 ;; esac
+[ "$lba" -gt 0 ] && [ "$sectors" -gt 0 ] || { echo "inject-src.sh: lba/sectors must be > 0" >&2; exit 1; }
+img_sectors=$(( $(stat -c %s "$ci") / 512 ))
+[ $(( lba + sectors )) -le "$img_sectors" ] || {
+    echo "inject-src.sh: partition [$lba, $((lba+sectors))) exceeds image size ($img_sectors sectors)" >&2; exit 1; }
 
 part=$(mktemp "${TMPDIR:-/tmp}/hurd-rootpart.XXXXXX")
 trap 'rm -f "$part"' EXIT

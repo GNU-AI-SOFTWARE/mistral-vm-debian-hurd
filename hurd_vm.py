@@ -30,10 +30,13 @@ headless, scriptable machine - WITHOUT building a custom GRUB:
        feeds it a script.
 
     SECURITY NOTE: while a VM runs, its serial line is a root shell on
-    a TCP socket bound to 127.0.0.1 - anyone on the host who can reach
-    that port gets an UNAUTHENTICATED root shell in the guest (the
-    CI copy has root's password cleared; use --set-root-pass to set
-    one).  Never expose the port, and prefer --ssh-key for access.
+    a TCP socket bound to 127.0.0.1.  By DEFAULT a fresh RANDOM root
+    password is set on the CI copy for every run, so the serial login
+    (and any other root login) is authenticated - the password is never
+    printed and never taken from argv.  A PASSWORDLESS root account can
+    still be requested explicitly with --no-root-pass (then anyone on
+    the host who can reach the port gets a root shell): never expose the
+    port, and prefer --ssh-key for access.
 
 Usage:
     hurd_vm.py <image>                  # boot to a login prompt
@@ -63,6 +66,12 @@ Usage:
                                    HURD_VM_ROOT_PASS_FILE source; the
                                    driver then logs in with it over the
                                    serial line
+             --no-root-pass         EXPLICIT opt-in to a passwordless
+                                   root account on the CI copy (legacy
+                                   behaviour, INSECURE: the serial TCP
+                                   socket is then an unauthenticated root
+                                   shell).  Without this flag, a random
+                                   per-run root password is used.
 
 The script runs as root inside the guest; its output arrives on the
 serial line (captured in serial.log and echoed here).  The guest
@@ -234,7 +243,46 @@ def patch_grub_cfg(text):
     return "".join(out), patched
 
 
-def prepare_ci_image(src, fresh=False, root_pass=None, ssh_key=None):
+def refresh_root_password(disk, password):
+    """Re-set root's password hash on an ALREADY prepared CI copy.
+
+    Used for the per-run random password: the image cache is keyed
+    WITHOUT that password (it changes every run), so the copy itself is
+    cached but its /etc/shadow is patched in place before each boot.
+    """
+    e2fsck = find_tool("e2fsck")
+    debugfs = find_tool("debugfs")
+    lba, sectors = root_partition(disk)
+    part = disk + ".part"
+    subprocess.run(["dd", f"if={disk}", f"of={part}", "bs=512",
+                    f"skip={lba}", f"count={sectors}", "status=none"],
+                   check=True)
+    r = subprocess.run([e2fsck, "-fy", part], capture_output=True, text=True)
+    if r.returncode >= 4:        # 1-3 = fixed, >=4 = unfixable
+        os.unlink(part)
+        sys.exit("[vm] FAIL: e2fsck could not repair the root "
+                 "filesystem:\n" + r.stdout[-2000:])
+    shadow_path = part + ".shadow"
+    subprocess.run([debugfs, "-R", "dump /etc/shadow " + shadow_path,
+                    part], check=True, capture_output=True)
+    with open(shadow_path) as f:
+        shadow = f.read()
+    field = sha512_crypt(password)
+    new_shadow, n = re.subn(r"(?m)^root:[^:]*:",
+                            lambda m: "root:" + field + ":",
+                            shadow, count=1)
+    if n == 1 and new_shadow != shadow:
+        replace_fs_file(debugfs, part, "/etc/shadow", new_shadow,
+                        "root:" + field + ":")
+    os.unlink(shadow_path)
+    subprocess.run(["dd", f"if={part}", f"of={disk}", "bs=512",
+                    f"seek={lba}", "conv=notrunc", "status=none"],
+                   check=True)
+    os.unlink(part)
+
+
+def prepare_ci_image(src, fresh=False, root_pass=None, ssh_key=None,
+                     tag_override=None):
     """Create (or reuse) the bootable CI copy of the image.
 
     The marker file besides the copy holds two lines: the source
@@ -256,8 +304,12 @@ def prepare_ci_image(src, fresh=False, root_pass=None, ssh_key=None):
     """
     marker = CI_IMAGE + ".ready"
     src_stat = os.stat(src)
-    tag = "nopass" if root_pass is None else \
-        "pass-" + hashlib.sha256(root_pass.encode()).hexdigest()[:12]
+    # tag_override: a STABLE cache tag for the per-run random password
+    # (hashing it would rebuild the multi-GB copy on every run; the
+    # shadow is re-patched per run by refresh_root_password instead).
+    tag = tag_override if tag_override is not None else \
+        ("nopass" if root_pass is None else
+         "pass-" + hashlib.sha256(root_pass.encode()).hexdigest()[:12])
     if ssh_key is not None:
         with open(ssh_key, "rb") as f:
             tag += "-key-" + hashlib.sha256(f.read()).hexdigest()[:12]
@@ -608,6 +660,8 @@ class SerialVM:
             # separate arguments, otherwise QEMU says "invalid option".
             accel = ["-enable-kvm"] if os.path.exists("/dev/kvm") else ["-accel", "tcg"]
         with open(QEMU_LOG, "wb") as errf:
+            # the log may quote guest output: keep it user-only
+            os.chmod(QEMU_LOG, 0o600)
             # start_new_session + stdin=DEVNULL: with --keep the driver
             # exits and leaves QEMU running; a new session makes that
             # QEMU immune to the SIGHUP sent to the terminal's process
@@ -727,7 +781,7 @@ def read_root_pass():
 
 def parse_args(argv):
     opts = {"ram": "1G", "fresh": False, "keep": False, "root_pass": None,
-            "set_root_pass": None, "ssh_key": None}
+            "set_root_pass": None, "ssh_key": None, "no_root_pass": False}
     rest = []
     i = 0
     while i < len(argv):
@@ -736,17 +790,21 @@ def parse_args(argv):
             opts["fresh"] = True
         elif a == "--keep":
             opts["keep"] = True
-        elif a == "--ram":
+        elif a == "--no-root-pass":
+            opts["no_root_pass"] = True
+        elif a in ("--ram", "--ssh-key"):
+            if i + 1 >= len(argv):
+                sys.exit(f"[vm] FAIL: {a} expects a value (usage error)")
             i += 1
-            opts["ram"] = argv[i]
+            if a == "--ram":
+                opts["ram"] = argv[i]
+            else:
+                opts["ssh_key"] = argv[i]
         elif a == "--root-pass":
             # flag only: the password itself comes from the environment
             opts["root_pass"] = "FROM_ENV"
         elif a == "--set-root-pass":
             opts["set_root_pass"] = "FROM_ENV"
-        elif a == "--ssh-key":
-            i += 1
-            opts["ssh_key"] = argv[i]
         else:
             rest.append(a)
         i += 1
@@ -772,8 +830,24 @@ def run(src, script, opts):
         # The driver logs in over the serial line with the password it
         # just set on the CI copy.
         opts["root_pass"] = opts["set_root_pass"]
+    ephemeral = False
+    if (opts["root_pass"] is None and opts["set_root_pass"] is None
+            and not opts["no_root_pass"]):
+        # DEFAULT: a fresh RANDOM root password for THIS run — the
+        # serial TCP socket must never be an unauthenticated root
+        # shell.  Passwordless is possible only via --no-root-pass.
+        opts["set_root_pass"] = secrets.token_urlsafe(24)
+        opts["root_pass"] = opts["set_root_pass"]
+        ephemeral = True
     disk = prepare_ci_image(src, opts["fresh"], root_pass=opts["set_root_pass"],
-                            ssh_key=opts["ssh_key"])
+                            ssh_key=opts["ssh_key"],
+                            tag_override="pass-ephemeral" if ephemeral else None)
+    if ephemeral:
+        # the cache tag does not include the per-run password: patch
+        # /etc/shadow of the (possibly reused) copy with this run's one
+        refresh_root_password(disk, opts["set_root_pass"])
+        print("[vm] a fresh random root password was set on the CI copy "
+              "for this run (never printed, never on argv)")
     marker = disk + ".ready"
 
     # From now on the copy is "dirty" until the guest has powered
@@ -939,6 +1013,8 @@ def run(src, script, opts):
     finally:
         with open(SERIAL_LOG, "wb") as logf:
             logf.write(vm.log)
+        # the serial console is a root shell transcript: user-only
+        os.chmod(SERIAL_LOG, 0o600)
         # --keep leaves QEMU running when the driver exits (the guest
         # is NOT powered off: the marker stays "dirty" and the next
         # run repairs the filesystem); the serial TCP socket closes

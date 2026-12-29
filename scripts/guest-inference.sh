@@ -31,7 +31,13 @@ if [ -f inference-src.tar.gz ]; then
 elif command -v git >/dev/null 2>&1 \
      && getent hosts github.com >/dev/null 2>&1; then
     rm -rf inference-translator
-    git clone https://github.com/GNU-AI-SOFTWARE/inference-translator
+    # pinned commit 28319aa6215e957c45e707884bc549122a4c34f7 (not the
+    # mutable default branch)
+    git init -q inference-translator
+    ( cd inference-translator \
+      && git remote add origin https://github.com/GNU-AI-SOFTWARE/inference-translator \
+      && git fetch -q --depth 1 origin 28319aa6215e957c45e707884bc549122a4c34f7 \
+      && git checkout -q FETCH_HEAD )
 else
     echo "no /root/inference-src.tar.gz and no usable network:" >&2
     echo "run inject-src.sh on the host first (see header comment)" >&2

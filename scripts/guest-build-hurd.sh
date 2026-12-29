@@ -38,7 +38,8 @@ echo
 echo "########## GNU Mach (the kernel) ##########"
 cd /root
 rm -rf gnumach
-git clone -q --depth 1 https://git.savannah.gnu.org/git/hurd/gnumach.git
+# explicit ref: savannah serves no fetch-by-SHA, so pin the branch name
+git clone -q --depth 1 --branch master https://git.savannah.gnu.org/git/hurd/gnumach.git
 cd gnumach
 echo "=== gnumach: autoreconf"
 autoreconf -i >autoreconf.log 2>&1 || { tail -10 autoreconf.log; exit 1; }
@@ -74,7 +75,13 @@ echo
 echo "########## The GNU Hurd servers (gnu-ai/hurd) ##########"
 cd /root
 rm -rf hurd
-git clone -q --depth 1 https://github.com/gnu-ai/hurd
+# pinned commit 41f5b77918f5174fda405bff32babee2cc64ee01 (not the
+# mutable default branch)
+git init -q hurd
+( cd hurd \
+  && git remote add origin https://github.com/gnu-ai/hurd \
+  && git fetch -q --depth 1 origin 41f5b77918f5174fda405bff32babee2cc64ee01 \
+  && git checkout -q FETCH_HEAD )
 cd hurd
 echo "=== hurd: autoreconf"
 autoreconf -i >autoreconf.log 2>&1 || { tail -10 autoreconf.log; exit 1; }

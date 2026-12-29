@@ -27,6 +27,20 @@ PAYLOAD=${2:-}
 ci=${HURD_VM_CI_IMAGE:-$here/debian-hurd-ci.img}
 [ -f "$ci" ] || { echo "build-node-image: no CI image: $ci" >&2; exit 1; }
 
+# Exclusive lock so two builds cannot interleave, and refuse to read
+# an image a VM is currently running on (the copy below bypasses
+# QEMU's lock on purpose — it must not race a live VM).
+lock="$ci.build.lock"
+exec 9>"$lock" || { echo "build-node-image: cannot open lock $lock" >&2; exit 1; }
+flock -n 9 || { echo "build-node-image: another build/inject holds $lock" >&2; exit 1; }
+running=$(python3 -c "
+import sys
+sys.path.insert(0, '$here/..')
+import hurd_vm as h
+print(' '.join(str(p) for p in h.find_running_vms('$ci') + h.find_running_vms('$OUT')))
+" 2>/dev/null)
+[ -z "$running" ] || { echo "build-node-image: a VM is running on $ci or $OUT (pid $running); stop it first" >&2; exit 1; }
+
 # 1. fresh copy of the CI image
 cp "$ci" "$OUT"
 echo "build-node-image: copied $ci -> $OUT"

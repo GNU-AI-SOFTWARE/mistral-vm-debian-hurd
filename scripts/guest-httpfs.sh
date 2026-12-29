@@ -21,10 +21,14 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
     build-essential autoconf automake pkg-config \
     libcurl4-openssl-dev libmicrohttpd-dev git ca-certificates
 
-echo "=== fetching the sources"
+echo "=== fetching the sources (pinned commit, not the mutable default branch)"
 rm -rf httpfs-translator
-git clone https://github.com/gnu-ai/httpfs-translator
+# pinned ref: 1d182bffddc8632c80cd35e7b6ae65ef4d6af2b6
+git init -q httpfs-translator
 cd httpfs-translator
+git remote add origin https://github.com/gnu-ai/httpfs-translator
+git fetch -q --depth 1 origin 1d182bffddc8632c80cd35e7b6ae65ef4d6af2b6
+git checkout -q FETCH_HEAD
 
 echo "=== building"
 ./autogen.sh
