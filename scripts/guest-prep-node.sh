@@ -61,10 +61,15 @@ else
 fi
 # single quotes in the password would break the SQL literal: double them
 DB_PASS_SQL=$(printf '%s' "$DB_PASS" | sed "s/'/''/g")
-psql -U postgres -c "CREATE ROLE root LOGIN SUPERUSER PASSWORD '$DB_PASS_SQL';" 2>/dev/null \
-    || psql -U postgres -c "ALTER ROLE root WITH PASSWORD '$DB_PASS_SQL';" 2>/dev/null || true
-psql -U postgres -c "CREATE ROLE gnuai LOGIN SUPERUSER PASSWORD '$DB_PASS_SQL';" 2>/dev/null \
-    || psql -U postgres -c "ALTER ROLE gnuai WITH PASSWORD '$DB_PASS_SQL';" 2>/dev/null || true
+# password via stdin, never on the psql command line (visible in ps)
+printf "CREATE ROLE root LOGIN SUPERUSER PASSWORD '%s';\n" "$DB_PASS_SQL" \
+    | psql -U postgres 2>/dev/null \
+    || printf "ALTER ROLE root WITH PASSWORD '%s';\n" "$DB_PASS_SQL" \
+       | psql -U postgres 2>/dev/null || true
+printf "CREATE ROLE gnuai LOGIN SUPERUSER PASSWORD '%s';\n" "$DB_PASS_SQL" \
+    | psql -U postgres 2>/dev/null \
+    || printf "ALTER ROLE gnuai WITH PASSWORD '%s';\n" "$DB_PASS_SQL" \
+       | psql -U postgres 2>/dev/null || true
 psql -U postgres -c "CREATE DATABASE gnuai OWNER gnuai;" 2>/dev/null || true
 
 say "== done: node image ready (boot the fleet with /root/scripts/guest-boot-translators.sh)"

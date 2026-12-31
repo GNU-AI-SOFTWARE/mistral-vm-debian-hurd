@@ -32,12 +32,21 @@ here=$(cd "$(dirname "$0")" && pwd)
 # the CI copy is always named debian-hurd-ci.img next to hurd_vm.py:
 ci=${HURD_VM_CI_IMAGE:-$here/debian-hurd-ci.img}
 [ -f "$ci" ] || { echo "no CI image: $ci (run hurd_vm.py once first)" >&2; exit 1; }
+# validate the image path before splicing it into python -c below
+# (same charset as hurd_vm.validate_ci_image_path): a value with a
+# quote would break out of the Python string literal
+case "$ci" in
+    ''|*[!A-Za-z0-9._/@+=-]*) echo "inject-src.sh: bad image path: $ci" >&2; exit 1 ;;
+esac
 [ -f "$file" ] || { echo "no such file: $file" >&2; exit 1; }
 
 # The image is modified IN PLACE below: take an exclusive lock so two
 # inject/build runs cannot interleave their dd/e2fsck/debugfs steps,
 # and refuse to touch an image a VM is currently running on.
-lock="$ci.inject.lock"
+# One canonical lockfile shared by every in-place mutator of the image
+# (hurd_vm.py uses "<img>.lock" too): distinct lock names let dd
+# write-backs interleave and tear the image.
+lock="$ci.lock"
 exec 9>"$lock" || { echo "inject-src.sh: cannot open lock $lock" >&2; exit 1; }
 flock -n 9 || { echo "inject-src.sh: another inject/build holds $lock" >&2; exit 1; }
 running=$(python3 -c "

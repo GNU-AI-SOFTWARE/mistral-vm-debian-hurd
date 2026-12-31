@@ -92,6 +92,8 @@ check_once() {  # returns number of dead nodes found this pass
     fi
     mkdir -p "$(dirname "$STATUS")"
     NODES_JSON=$(json_esc "$NODES")
+    case "$PERIOD" in ''|*[!0-9]*) echo "guest-watchdog: bad PERIOD" >&2; PERIOD=60 ;; esac
+    case "$dead" in ''|*[!0-9]*) dead=0 ;; esac
     cat > "$STATUS" <<EOF
 {"checked_at": $(date +%s), "period_s": $PERIOD, "dead": $dead, "nodes": "$NODES_JSON"}
 EOF

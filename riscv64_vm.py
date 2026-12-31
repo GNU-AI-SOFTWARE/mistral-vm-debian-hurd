@@ -95,6 +95,8 @@ def main():
 
     logf = open(LOG, "wb")
     os.chmod(LOG, 0o600)     # serial console transcript: user-only
+    # serial socket = root console: create it user-only
+    old_umask = os.umask(0o077)
     qemu = subprocess.Popen([
         "qemu-system-riscv64",
         "-machine", "virt", "-cpu", "rv64", "-smp", args.smp, "-m", args.ram,
@@ -109,6 +111,7 @@ def main():
         "-netdev", "user,id=n0,hostfwd=tcp:127.0.0.1:2223-:22",
         "-device", "virtio-net-pci,netdev=n0",
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    os.umask(old_umask)
     print(f"[vm] qemu pid={qemu.pid} serial unix {sock_path}")
 
     sock = None
@@ -117,6 +120,10 @@ def main():
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             sock.settimeout(5)
             sock.connect(sock_path)
+            try:
+                os.chmod(sock_path, 0o600)
+            except OSError:
+                pass
             break
         except OSError:
             time.sleep(1)

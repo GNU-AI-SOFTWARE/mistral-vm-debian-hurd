@@ -123,6 +123,12 @@ else
         echo "DNS-KO"
     fi
 fi
+# the env values below are re-parsed by bash -c: validate them as
+# IPv4/IPv6 literals first, or a hostile env value is command execution
+case "$GUEST_DNS" in *[!0-9A-Fa-f:.]*) echo "guest-netfix: bad GUEST_DNS" >&2; exit 1 ;; esac
+case "$GUEST_ADDR" in *[!0-9A-Fa-f:./]*) echo "guest-netfix: bad GUEST_ADDR" >&2; exit 1 ;; esac
+case "$GUEST_GW" in *[!0-9A-Fa-f:.]*) echo "guest-netfix: bad GUEST_GW" >&2; exit 1 ;; esac
+case "$GUEST_MASK" in *[!0-9A-Fa-f:./]*) echo "guest-netfix: bad GUEST_MASK" >&2; exit 1 ;; esac
 if timeout 5 bash -c "exec 3<>/dev/tcp/$GUEST_DNS/53" 2>/dev/null; then
     echo "TCP-DNS-$GUEST_DNS-OK"
 else

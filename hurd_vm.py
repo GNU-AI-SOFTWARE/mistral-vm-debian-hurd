@@ -730,11 +730,19 @@ class SerialVM:
             # group when the invoking shell or session ends, so the
             # SSH hostfwd stays up instead of dying with "connection
             # refused".
-            self.proc = subprocess.Popen(self._base_cmd(accel),
-                                         stdin=subprocess.DEVNULL,
-                                         stdout=subprocess.DEVNULL,
-                                         stderr=errf,
-                                         start_new_session=True)
+            # The serial socket is the root console: create it
+            # user-only (umask 077 during QEMU start, then chmod 0600
+            # once the file exists) so no other local user can connect
+            # to the root login on /tmp's sticky-but-connectable dir.
+            old_umask = os.umask(0o077)
+            try:
+                self.proc = subprocess.Popen(self._base_cmd(accel),
+                                                 stdin=subprocess.DEVNULL,
+                                                 stdout=subprocess.DEVNULL,
+                                                 stderr=errf,
+                                                 start_new_session=True)
+            finally:
+                os.umask(old_umask)
             deadline = time.time() + 30
             while time.time() < deadline:
                 try:
@@ -743,6 +751,10 @@ class SerialVM:
                                               socket.SOCK_STREAM)
                     self.sock.settimeout(5)
                     self.sock.connect(self.sock_path)
+                    try:
+                        os.chmod(self.sock_path, 0o600)
+                    except OSError:
+                        pass
                     return
                 except OSError:
                     if self.proc.poll() is not None:
@@ -950,14 +962,18 @@ def run(src, script, opts):
             print("[vm] FAIL: no login prompt on the serial console")
             return 1
         print("[vm] login prompt reached, logging in as root")
+        login_mark = len(vm.log)
         vm.send("root")
         # The stock image has no root password; custom images may.
         if not vm.wait_for(r"Password:|root@|# ", 120):
             print("[vm] FAIL: no response after the login name")
             return 1
-        if re.search(rb"Password:", vm.log) and opts["root_pass"]:
+        # Only scan the log SINCE the login name was sent: a boot
+        # message containing "Password:" earlier must not make us send
+        # the root password (or capture it in the serial log).
+        if re.search(rb"Password:", vm.log[login_mark:]) and opts["root_pass"]:
             vm.send(opts["root_pass"])
-        elif re.search(rb"Password:", vm.log):
+        elif re.search(rb"Password:", vm.log[login_mark:]):
             print("[vm] FAIL: the image wants a root password; "
                   "pass --root-pass (password read from HURD_VM_ROOT_PASS "
                   "or HURD_VM_ROOT_PASS_FILE, never from argv)")

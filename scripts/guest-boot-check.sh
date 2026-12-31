@@ -104,6 +104,7 @@ $WEB_OK || OK=false
 
 mkdir -p "$(dirname "$REPORT")"
 CHECK_JSON=$(json_esc "$CHECK")
+case "$N_LLM" in ''|*[!0-9]*) N_LLM=0 ;; esac
 cat > "$REPORT" <<EOF
 {"ok": $OK, "boot_seconds": $BOOT_SECONDS, "boot_under_60s": $([ "$BOOT_SECONDS" -lt 60 ] && echo true || echo false), "db": $DB_OK, "llm_up": $LLM_UP, "llm_expected": $N_LLM, "orchestrate": $ORCH_OK, "api": $API_OK, "web": $WEB_OK, "check": "$CHECK_JSON", "checked_at": $NOW}
 EOF

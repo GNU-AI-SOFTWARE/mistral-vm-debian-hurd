@@ -25,12 +25,17 @@ OUT=${1:-$here/vsora-node.img}
 PAYLOAD=${2:-}
 
 ci=${HURD_VM_CI_IMAGE:-$here/debian-hurd-ci.img}
+# validate the image path before splicing it into python -c below
+case "$ci" in
+    ''|*[!A-Za-z0-9._/@+=-]*) echo "build-node-image: bad image path: $ci" >&2; exit 1 ;;
+esac
 [ -f "$ci" ] || { echo "build-node-image: no CI image: $ci" >&2; exit 1; }
 
 # Exclusive lock so two builds cannot interleave, and refuse to read
 # an image a VM is currently running on (the copy below bypasses
 # QEMU's lock on purpose — it must not race a live VM).
-lock="$ci.build.lock"
+# canonical lockfile shared with hurd_vm.py and inject-src.sh
+lock="$ci.lock"
 exec 9>"$lock" || { echo "build-node-image: cannot open lock $lock" >&2; exit 1; }
 flock -n 9 || { echo "build-node-image: another build/inject holds $lock" >&2; exit 1; }
 running=$(python3 -c "
