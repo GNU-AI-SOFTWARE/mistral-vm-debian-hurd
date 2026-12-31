@@ -34,7 +34,6 @@ set -u
 #  flotte (N_LLM, défaut 32) — avec N_LLM=0, la boucle /llm1..N du
 #  script de boot ne monte rien et les nœuds /llm morts restaient down.
 # ---------------------------------------------------------------------
-set -u
 
 PERIOD=${WATCHDOG_PERIOD:-2}
 STATUS=${STATUS:-/root/watchdog-status.json}
@@ -42,6 +41,11 @@ NODES=${NODES:-"/db /orchestrate /api /web /llm1 /llm2"}
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 say() { printf '%s\n' "$*"; }
+
+# json_esc — escape a value interpolated into a JSON string inside the
+# heredoc status report below (backslash and double-quote would break
+# the JSON or inject keys).
+json_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
 node_alive() {  # 0 iff a translator is active on the node
     local p=$1
@@ -87,8 +91,9 @@ check_once() {  # returns number of dead nodes found this pass
             >/dev/null 2>&1 || true
     fi
     mkdir -p "$(dirname "$STATUS")"
+    NODES_JSON=$(json_esc "$NODES")
     cat > "$STATUS" <<EOF
-{"checked_at": $(date +%s), "period_s": $PERIOD, "dead": $dead, "nodes": "$NODES"}
+{"checked_at": $(date +%s), "period_s": $PERIOD, "dead": $dead, "nodes": "$NODES_JSON"}
 EOF
     return $dead
 }

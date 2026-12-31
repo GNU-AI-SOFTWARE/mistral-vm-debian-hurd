@@ -25,18 +25,19 @@ headless, scriptable machine - WITHOUT building a custom GRUB:
        resumes the next one).  The very same image boots fine from
        its on-disk GRUB - so we patch that one instead.
 
-    2. this driver logs in as root over the raw serial TCP socket
+    2. this driver logs in as root over the raw serial UNIX socket
        (the preinstalled image ships with no root password) and
        feeds it a script.
 
     SECURITY NOTE: while a VM runs, its serial line is a root shell on
-    a TCP socket bound to 127.0.0.1.  By DEFAULT a fresh RANDOM root
-    password is set on the CI copy for every run, so the serial login
-    (and any other root login) is authenticated - the password is never
-    printed and never taken from argv.  A PASSWORDLESS root account can
-    still be requested explicitly with --no-root-pass (then anyone on
-    the host who can reach the port gets a root shell): never expose the
-    port, and prefer --ssh-key for access.
+    a UNIX socket in the host temp dir (unique per run, sticky dir).
+    By DEFAULT a fresh RANDOM root password is set on the CI copy for
+    every run, so the serial login (and any other root login) is
+    authenticated - the password is never printed and never taken
+    from argv.  A PASSWORDLESS root account can still be requested
+    explicitly with --no-root-pass (then any local process that can
+    reach the socket path gets a root shell): never expose it, and
+    prefer --ssh-key for access.
 
 Usage:
     hurd_vm.py <image>                  # boot to a login prompt
@@ -68,7 +69,7 @@ Usage:
                                    serial line
              --no-root-pass         EXPLICIT opt-in to a passwordless
                                    root account on the CI copy (legacy
-                                   behaviour, INSECURE: the serial TCP
+                                   behaviour, INSECURE: the serial unix
                                    socket is then an unauthenticated root
                                    shell).  Without this flag, a random
                                    per-run root password is used.
@@ -108,6 +109,8 @@ memory-tight host a bigger allocation kills the guest silently
 before even SeaBIOS runs.
 """
 
+import argparse
+import fcntl
 import hashlib
 import ipaddress
 import os
@@ -118,7 +121,9 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -141,6 +146,34 @@ TIMEOUT_SCRIPT = 3600     # seconds for the whole guest script
 # concurrently, each on its own copy (mind the RAM: 1 GB each).
 CI_IMAGE = os.environ.get("HURD_VM_CI_IMAGE",
                           os.path.join(HERE, "debian-hurd-ci.img"))
+
+
+def validate_ci_image_path():
+    """CI_IMAGE (from the HURD_VM_CI_IMAGE env var) is interpolated into
+    debugfs -f command files, dd arguments and lock/marker file names:
+    reject anything outside a safe charset so a hostile value cannot
+    inject extra debugfs commands (e.g. a newline) or break quoting."""
+    if not re.fullmatch(r"[A-Za-z0-9._/@+=-]+", CI_IMAGE):
+        sys.exit(f"[vm] FAIL: HURD_VM_CI_IMAGE={CI_IMAGE!r} contains unsafe "
+                 "characters (allowed: A-Za-z0-9 . _ / @ + = -)")
+
+
+@contextmanager
+def ci_image_lock():
+    """Exclusive lock (one shared lockfile) around EVERY in-place
+    mutation of the CI image: dd extract/write-back, the /etc/shadow
+    patch, and the .ready marker writes.  Two drivers (or a driver and
+    the watchdog) must never interleave those writes on the shared
+    copy.  Blocking: a concurrent driver waits, then reuses the
+    freshly prepared copy."""
+    lock_path = CI_IMAGE + ".lock"
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
 SERIAL_LOG = os.environ.get("HURD_VM_SERIAL_LOG",
                             os.path.join(HERE, "serial.log"))
 QEMU_LOG = os.environ.get("HURD_VM_QEMU_LOG",
@@ -225,6 +258,14 @@ def root_partition(image):
                 best = (lba, size)
     if best is None:
         sys.exit("[vm] FAIL: no Linux partition in the image")
+    # Bounds check BEFORE any dd: a crafted image must not make the
+    # partition extract / dd-back extend or corrupt the copy beyond
+    # the real image size.
+    lba, sectors = best
+    size = os.path.getsize(image)
+    if sectors == 0 or (lba + sectors) * 512 > size:
+        sys.exit(f"[vm] FAIL: root partition (lba={lba}, sectors={sectors}) "
+                 f"extends beyond the image size ({size} bytes)")
     return best
 
 
@@ -263,18 +304,26 @@ def refresh_root_password(disk, password):
         sys.exit("[vm] FAIL: e2fsck could not repair the root "
                  "filesystem:\n" + r.stdout[-2000:])
     shadow_path = part + ".shadow"
-    subprocess.run([debugfs, "-R", "dump /etc/shadow " + shadow_path,
-                    part], check=True, capture_output=True)
-    with open(shadow_path) as f:
-        shadow = f.read()
-    field = sha512_crypt(password)
-    new_shadow, n = re.subn(r"(?m)^root:[^:]*:",
-                            lambda m: "root:" + field + ":",
-                            shadow, count=1)
-    if n == 1 and new_shadow != shadow:
-        replace_fs_file(debugfs, part, "/etc/shadow", new_shadow,
-                        "root:" + field + ":")
-    os.unlink(shadow_path)
+    try:
+        subprocess.run([debugfs, "-R", "dump /etc/shadow " + shadow_path,
+                        part], check=True, capture_output=True)
+        # the dump holds password hashes: user-only, and removed on
+        # EVERY exit path (success, sys.exit, exception)
+        os.chmod(shadow_path, 0o600)
+        with open(shadow_path) as f:
+            shadow = f.read()
+        field = sha512_crypt(password)
+        new_shadow, n = re.subn(r"(?m)^root:[^:]*:",
+                                lambda m: "root:" + field + ":",
+                                shadow, count=1)
+        if n == 1 and new_shadow != shadow:
+            replace_fs_file(debugfs, part, "/etc/shadow", new_shadow,
+                            "root:" + field + ":")
+    finally:
+        try:
+            os.unlink(shadow_path)
+        except OSError:
+            pass
     subprocess.run(["dd", f"if={part}", f"of={disk}", "bs=512",
                     f"seek={lba}", "conv=notrunc", "status=none"],
                    check=True)
@@ -433,29 +482,37 @@ def prepare_ci_image(src, fresh=False, root_pass=None, ssh_key=None,
     # runs.  Idempotent, verified after the write; a copy without
     # /etc/shadow (none known) keeps whatever login policy it has.
     shadow_path = part + ".shadow"
-    subprocess.run([debugfs, "-R", "dump /etc/shadow " + shadow_path,
-                    part], check=True, capture_output=True)
-    with open(shadow_path) as f:
-        shadow = f.read()
-    if root_pass is None:
-        field, action = "", "cleared"
-    else:
-        field, action = sha512_crypt(root_pass), "set"
-    new_shadow, n = re.subn(r"(?m)^root:[^:]*:",
-                            lambda m: "root:" + field + ":",
-                            shadow, count=1)
-    if n == 1 and new_shadow != shadow:
-        replace_fs_file(debugfs, part, "/etc/shadow", new_shadow,
-                        "root:" + field + ":")
-        print(f"[vm] root password {action} on the CI copy")
+    try:
+        subprocess.run([debugfs, "-R", "dump /etc/shadow " + shadow_path,
+                        part], check=True, capture_output=True)
+        # the dump holds password hashes: user-only, and removed on
+        # EVERY exit path (success, sys.exit, exception)
+        os.chmod(shadow_path, 0o600)
+        with open(shadow_path) as f:
+            shadow = f.read()
         if root_pass is None:
-            print("[vm] WARNING: the CI copy has NO root password: while a VM "
-                  "runs, its serial TCP socket on 127.0.0.1 is an "
-                  "unauthenticated root shell.  Localhost only, never expose "
-                  "the port; use --set-root-pass (env-sourced) to set one.")
-    else:
-        print(f"[vm] root password already {action} on the CI copy")
-    os.unlink(shadow_path)
+            field, action = "", "cleared"
+        else:
+            field, action = sha512_crypt(root_pass), "set"
+        new_shadow, n = re.subn(r"(?m)^root:[^:]*:",
+                                lambda m: "root:" + field + ":",
+                                shadow, count=1)
+        if n == 1 and new_shadow != shadow:
+            replace_fs_file(debugfs, part, "/etc/shadow", new_shadow,
+                            "root:" + field + ":")
+            print(f"[vm] root password {action} on the CI copy")
+            if root_pass is None:
+                print("[vm] WARNING: the CI copy has NO root password: while a VM "
+                      "runs, its serial unix socket is an "
+                      "unauthenticated root shell.  Localhost only, never expose "
+                      "it; use --set-root-pass (env-sourced) to set one.")
+        else:
+            print(f"[vm] root password already {action} on the CI copy")
+    finally:
+        try:
+            os.unlink(shadow_path)
+        except OSError:
+            pass
 
     if root_pass is not None:
         # Root password logins over SSH: in sshd_config the FIRST
@@ -577,19 +634,24 @@ def slirp_addrs(net):
 
 
 class SerialVM:
-    """QEMU with the serial line on a local TCP socket (raw bytes,
+    """QEMU with the serial line on a local UNIX socket (raw bytes,
     not Telnet: the telnet chardev's IAC negotiation proved flaky).
+
+    A UNIX socket, not a TCP port: a port picked with bind(0)/close()
+    has a TOCTOU window in which any local process can grab it and
+    receive the root login name and password.  The socket path is
+    unique per run and lives in a sticky directory, so only this
+    driver can connect to it.
 
     QEMU's stderr is captured in qemu.log and echoed whenever the
     process dies - never swallow the reason again.
     """
 
     def __init__(self, disk: str, memory: str = "1G"):
-        # Pick a free ephemeral port: no conflict with a lingering VM.
-        probe = socket.socket()
-        probe.bind(("127.0.0.1", 0))
-        self.port = probe.getsockname()[1]
-        probe.close()
+        # Unique per-run serial socket path (no TCP port to race for).
+        self.sock_path = os.path.join(
+            tempfile.gettempdir(),
+            f"hurd-vm-serial-{os.getpid()}-{secrets.token_hex(4)}.sock")
         self.disk = disk
         self.memory = memory
         self.proc = None
@@ -620,7 +682,7 @@ class SerialVM:
                 "-netdev", f"tap,id=net0,ifname={tap},script=no,downscript=no",
                 "-device", "e1000,netdev=net0",
                 "-display", "none",
-                "-serial", f"tcp:127.0.0.1:{self.port},server,nowait",
+                "-serial", f"unix:{self.sock_path},server,nowait",
             ]
         ssh_port = os.environ.get("HURD_VM_SSH_PORT", "2222")
         ssh_bind = os.environ.get("HURD_VM_SSH_BIND", "127.0.0.1")
@@ -648,7 +710,7 @@ class SerialVM:
             "-net", f"user,{hostfwd}{netarg}",
             "-net", "nic,model=e1000",
             "-display", "none",
-            "-serial", f"tcp:127.0.0.1:{self.port},server,nowait",
+            "-serial", f"unix:{self.sock_path},server,nowait",
         ]
 
     def start(self, accel=None):
@@ -676,9 +738,11 @@ class SerialVM:
             deadline = time.time() + 30
             while time.time() < deadline:
                 try:
-                    self.sock = socket.create_connection(
-                        ("127.0.0.1", self.port), timeout=5)
+                    # AF_UNIX: no port number to race for (TOCTOU).
+                    self.sock = socket.socket(socket.AF_UNIX,
+                                              socket.SOCK_STREAM)
                     self.sock.settimeout(5)
+                    self.sock.connect(self.sock_path)
                     return
                 except OSError:
                     if self.proc.poll() is not None:
@@ -748,6 +812,10 @@ class SerialVM:
                 self.proc.wait(10)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+        try:
+            os.unlink(self.sock_path)
+        except OSError:
+            pass
 
 
 # ------------------------------------------------------------------
@@ -780,38 +848,46 @@ def read_root_pass():
 
 
 def parse_args(argv):
-    opts = {"ram": "1G", "fresh": False, "keep": False, "root_pass": None,
-            "set_root_pass": None, "ssh_key": None, "no_root_pass": False}
-    rest = []
-    i = 0
-    while i < len(argv):
-        a = argv[i]
-        if a == "--fresh":
-            opts["fresh"] = True
-        elif a == "--keep":
-            opts["keep"] = True
-        elif a == "--no-root-pass":
-            opts["no_root_pass"] = True
-        elif a in ("--ram", "--ssh-key"):
-            if i + 1 >= len(argv):
-                sys.exit(f"[vm] FAIL: {a} expects a value (usage error)")
-            i += 1
-            if a == "--ram":
-                opts["ram"] = argv[i]
-            else:
-                opts["ssh_key"] = argv[i]
-        elif a == "--root-pass":
-            # flag only: the password itself comes from the environment
-            opts["root_pass"] = "FROM_ENV"
-        elif a == "--set-root-pass":
-            opts["set_root_pass"] = "FROM_ENV"
-        else:
-            rest.append(a)
-        i += 1
+    """argparse front-end; returns (rest, opts) like the historical
+    hand-rolled parser: rest = [image, script?], opts = the option dict.
+    Password flags are markers only — the password itself is read from
+    the environment (never argv)."""
+    ap = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("image", help="preinstalled disk image to boot")
+    ap.add_argument("script", nargs="?", default=None,
+                    help="guest script to run after login")
+    ap.add_argument("--ram", default="1G", help="guest memory (default 1G)")
+    ap.add_argument("--fresh", action="store_true",
+                    help="rebuild the CI copy even if cached")
+    ap.add_argument("--keep", action="store_true",
+                    help="keep the VM alive after the script")
+    ap.add_argument("--ssh-key", metavar="FILE", default=None,
+                    help="authorize FILE (*.pub) for root SSH logins")
+    ap.add_argument("--root-pass", action="store_true",
+                    help="use the image's root password (read from "
+                         "HURD_VM_ROOT_PASS / HURD_VM_ROOT_PASS_FILE)")
+    ap.add_argument("--set-root-pass", action="store_true",
+                    help="set root's password on the CI copy from the same "
+                         "env source, then log in with it")
+    ap.add_argument("--no-root-pass", action="store_true",
+                    help="EXPLICIT opt-in to a passwordless root account "
+                         "(INSECURE)")
+    a = ap.parse_args(argv)
+    opts = {"ram": a.ram, "fresh": a.fresh, "keep": a.keep,
+            "root_pass": "FROM_ENV" if a.root_pass else None,
+            "set_root_pass": "FROM_ENV" if a.set_root_pass else None,
+            "ssh_key": a.ssh_key, "no_root_pass": a.no_root_pass}
+    rest = [a.image] + ([a.script] if a.script is not None else [])
     return rest, opts
 
 
 def run(src, script, opts):
+
+    # The CI image path is interpolated into debugfs command files and
+    # dd args: validate its charset before anything touches the disk.
+    validate_ci_image_path()
 
     # Resolve the password flags against the environment (never argv).
     for flag in ("root_pass", "set_root_pass"):
@@ -834,18 +910,23 @@ def run(src, script, opts):
     if (opts["root_pass"] is None and opts["set_root_pass"] is None
             and not opts["no_root_pass"]):
         # DEFAULT: a fresh RANDOM root password for THIS run — the
-        # serial TCP socket must never be an unauthenticated root
+        # serial unix socket must never be an unauthenticated root
         # shell.  Passwordless is possible only via --no-root-pass.
         opts["set_root_pass"] = secrets.token_urlsafe(24)
         opts["root_pass"] = opts["set_root_pass"]
         ephemeral = True
-    disk = prepare_ci_image(src, opts["fresh"], root_pass=opts["set_root_pass"],
-                            ssh_key=opts["ssh_key"],
-                            tag_override="pass-ephemeral" if ephemeral else None)
+    # Every in-place mutation of the CI copy (build, fsck, shadow
+    # patch, marker) happens under the one shared lockfile.
+    with ci_image_lock():
+        disk = prepare_ci_image(src, opts["fresh"],
+                                root_pass=opts["set_root_pass"],
+                                ssh_key=opts["ssh_key"],
+                                tag_override="pass-ephemeral" if ephemeral else None)
     if ephemeral:
         # the cache tag does not include the per-run password: patch
         # /etc/shadow of the (possibly reused) copy with this run's one
-        refresh_root_password(disk, opts["set_root_pass"])
+        with ci_image_lock():
+            refresh_root_password(disk, opts["set_root_pass"])
         print("[vm] a fresh random root password was set on the CI copy "
               "for this run (never printed, never on argv)")
     marker = disk + ".ready"
@@ -853,10 +934,11 @@ def run(src, script, opts):
     # From now on the copy is "dirty" until the guest has powered
     # off cleanly: a crash or a kill must not leave the marker
     # lying about a clean filesystem.
-    with open(marker) as f:
-        fingerprint = f.read().split()[0]
-    with open(marker, "w") as f:
-        f.write(fingerprint + " dirty\n")
+    with ci_image_lock():
+        with open(marker) as f:
+            fingerprint = f.read().split()[0]
+        with open(marker, "w") as f:
+            f.write(fingerprint + " dirty\n")
 
     vm = SerialVM(disk, memory=opts["ram"])
     vm.start()
@@ -952,7 +1034,7 @@ def run(src, script, opts):
                 rc = 0 if int(m.group(1)) == 0 else 1
             print(vm.log.decode("latin-1", "replace")[-4000:])
         if opts["keep"]:
-            # The serial TCP socket closes when this driver exits, so the
+            # The serial unix socket closes when this driver exits, so the
             # SSH hostfwd is the only way back into a kept VM: bring the
             # guest sshd up and verify it answers locally before leaving
             # (sshd down -> "Connection closed" on the host port; eth0
@@ -1008,8 +1090,9 @@ def run(src, script, opts):
                       "time; the CI copy will be repaired next run")
             else:
                 print("[vm] guest powered off cleanly")
-                with open(marker, "w") as f:
-                    f.write(fingerprint + " clean\n")
+                with ci_image_lock():
+                    with open(marker, "w") as f:
+                        f.write(fingerprint + " clean\n")
     finally:
         with open(SERIAL_LOG, "wb") as logf:
             logf.write(vm.log)
@@ -1017,7 +1100,7 @@ def run(src, script, opts):
         os.chmod(SERIAL_LOG, 0o600)
         # --keep leaves QEMU running when the driver exits (the guest
         # is NOT powered off: the marker stays "dirty" and the next
-        # run repairs the filesystem); the serial TCP socket closes
+        # run repairs the filesystem); the serial unix socket closes
         # with the driver but the 2222 SSH forward stays up.
         if not opts["keep"]:
             vm.stop()

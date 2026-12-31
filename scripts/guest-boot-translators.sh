@@ -30,7 +30,6 @@ set -u
 #  positif) mais une REQUÊTE settrans, qui échoue avec EBUSY précisément
 #  quand un traducteur est attaché au nœud.
 # ---------------------------------------------------------------------
-set -u
 
 # Phase 6.1: boot duration is measured from here and reported by
 # guest-boot-check.sh at the end of the boot.

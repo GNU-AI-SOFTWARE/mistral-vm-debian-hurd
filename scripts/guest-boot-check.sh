@@ -28,6 +28,11 @@ WORK=${WORK:-/root/GNU-AI}
 
 say() { printf '%s\n' "$*"; }
 
+# json_esc — escape a value interpolated into a JSON string inside the
+# heredoc report below (backslash and double-quote would otherwise
+# break the JSON or inject keys).
+json_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
 mounted() {  # mounted <path>: 0 iff a translator is active on the node
     local p=$1
 
@@ -98,8 +103,9 @@ $WEB_OK || OK=false
 [ "$BOOT_SECONDS" -lt 60 ] || OK=false
 
 mkdir -p "$(dirname "$REPORT")"
+CHECK_JSON=$(json_esc "$CHECK")
 cat > "$REPORT" <<EOF
-{"ok": $OK, "boot_seconds": $BOOT_SECONDS, "boot_under_60s": $([ "$BOOT_SECONDS" -lt 60 ] && echo true || echo false), "db": $DB_OK, "llm_up": $LLM_UP, "llm_expected": $N_LLM, "orchestrate": $ORCH_OK, "api": $API_OK, "web": $WEB_OK, "check": "$CHECK", "checked_at": $NOW}
+{"ok": $OK, "boot_seconds": $BOOT_SECONDS, "boot_under_60s": $([ "$BOOT_SECONDS" -lt 60 ] && echo true || echo false), "db": $DB_OK, "llm_up": $LLM_UP, "llm_expected": $N_LLM, "orchestrate": $ORCH_OK, "api": $API_OK, "web": $WEB_OK, "check": "$CHECK_JSON", "checked_at": $NOW}
 EOF
 
 say "boot-check: ok=$OK boot=${BOOT_SECONDS}s db=$DB_OK llm=$LLM_UP/$N_LLM orchestrate=$ORCH_OK api=$API_OK web=$WEB_OK check=$CHECK"

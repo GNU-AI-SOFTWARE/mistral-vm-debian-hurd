@@ -19,10 +19,12 @@ RISCV64_PASSWORD_FILE at a 0600 file containing it.
 
 import argparse
 import os
+import re
 import secrets
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -80,7 +82,16 @@ def main():
     args = ap.parse_args()   # a missing value is a clean usage error
 
     password = read_password()
-    port = args.port if args.port > 0 else free_port()
+    # Serial line on a UNIX socket, not a TCP port: a port picked with
+    # bind(0)/close() has a TOCTOU window in which any local process
+    # can grab it and receive the login name and password.  --port is
+    # kept for compatibility but no longer used for the serial line.
+    if args.port > 0:
+        print("[vm] note: --port is ignored; the serial line uses a "
+              "per-run unix socket (TCP port TOCTOU)")
+    sock_path = os.path.join(
+        tempfile.gettempdir(),
+        f"riscv64-vm-serial-{os.getpid()}-{secrets.token_hex(4)}.sock")
 
     logf = open(LOG, "wb")
     os.chmod(LOG, 0o600)     # serial console transcript: user-only
@@ -94,16 +105,18 @@ def main():
         "-drive", f"file={DATA},if=virtio,format=raw",
         "-drive", f"file={SEED},if=virtio,format=raw,readonly=on",
         "-display", "none",
-        "-serial", f"tcp:127.0.0.1:{port},server,nowait",
+        "-serial", f"unix:{sock_path},server,nowait",
         "-netdev", "user,id=n0,hostfwd=tcp:127.0.0.1:2223-:22",
         "-device", "virtio-net-pci,netdev=n0",
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"[vm] qemu pid={qemu.pid} serial tcp 127.0.0.1:{port}")
+    print(f"[vm] qemu pid={qemu.pid} serial unix {sock_path}")
 
     sock = None
     for _ in range(60):
         try:
-            sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            sock.settimeout(5)
+            sock.connect(sock_path)
             break
         except OSError:
             time.sleep(1)
@@ -116,12 +129,15 @@ def main():
     buf = b""
 
     def read_until(pattern, timeout):
+        """Wait until the REGEX PATTERN appears in the buffer; consume
+        and return everything up to the end of the match."""
         nonlocal buf
+        rx = re.compile(pattern.encode())
         end = time.time() + timeout
         while time.time() < end:
-            if pattern.encode() in buf:
-                idx = buf.index(pattern.encode()) + len(pattern)
-                out, buf = buf[:idx], buf[idx:]
+            m = rx.search(buf)
+            if m:
+                out, buf = buf[:m.end()], buf[m.end():]
                 logf.write(out); logf.flush()
                 sys.stdout.write(out.decode("utf-8", "replace"))
                 sys.stdout.flush()
@@ -174,8 +190,8 @@ def main():
             return 1
         time.sleep(0.5)
         send(password)
-    # wait for the shell prompt
-    if read_until("$", 120) is None and read_until("#", 120) is None:
+    # wait for the shell prompt (single wait for either prompt char)
+    if read_until(r"[#$]", 120) is None:
         print("[vm] FAIL: no shell prompt after login")
         qemu.kill()
         return 1
@@ -198,9 +214,19 @@ def main():
         send_paced(eof)
         send("sh /tmp/guest.sh; echo GUESTRC=$?")
         # NB: the tty echoes the heredoc and the command line, so match
-        # only line-anchored OUTPUT sentinels ("\r\nGUESTRC=" / "\r\n=== BENCH")
-        read_until("\r\nGUESTRC=", 3600)
+        # only the line-anchored OUTPUT sentinel "\r\nGUESTRC=".
+        out = read_until(r"\r\nGUESTRC=(\d+)", 3600)
         time.sleep(2)
+        # Propagate the guest script's exit code as OUR exit code.
+        if out is None:
+            print("[vm] FAIL: no GUESTRC sentinel from the guest script")
+            guest_rc = 1
+        else:
+            m = re.search(r"\r\nGUESTRC=(\d+)", out)
+            guest_rc = int(m.group(1)) & 0xFF if m else 1
+        print(f"[vm] guest script exit code: {guest_rc}")
+    else:
+        guest_rc = 0
 
     send("sudo poweroff")
     time.sleep(10)
@@ -213,9 +239,13 @@ def main():
         qemu.kill()
     except OSError:
         pass
+    try:
+        os.unlink(sock_path)
+    except OSError:
+        pass
     logf.close()
     print("[vm] done, serial log:", LOG)
-    return 0
+    return guest_rc
 
 
 if __name__ == "__main__":

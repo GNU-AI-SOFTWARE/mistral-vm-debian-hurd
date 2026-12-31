@@ -64,7 +64,14 @@ payload=$(mktemp "${TMPDIR:-/tmp}/node-payload.XXXXXX.tar.gz")
 trap 'rm -f "$payload"' EXIT
 tar -czf "$payload" -C "$here" \
     guest-node-boot.sh scripts/guest-boot-translators.sh scripts/guest-boot-check.sh
-[ -n "$PAYLOAD" ] && [ -f "$PAYLOAD" ] && tar -czf "$payload" -C / "$PAYLOAD" --append 2>/dev/null || true
+if [ -n "$PAYLOAD" ] && [ -f "$PAYLOAD" ]; then
+    # A PAYLOAD starting with '-' would be parsed as tar options
+    # (e.g. --checkpoint-action=...): reject it, and use `--` anyway.
+    case $PAYLOAD in
+        -*) echo "build-node-image: PAYLOAD must be a path, not an option: $PAYLOAD" >&2; exit 1 ;;
+    esac
+    tar -czf "$payload" -C / -- "$PAYLOAD" --append 2>/dev/null || true
+fi
 
 # 3. inject the payload into /root of the image (no VM needed)
 "$here/inject-src.sh" "$OUT" "$payload"
